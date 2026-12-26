@@ -1,5 +1,9 @@
 import type { AskAnswer } from '../types/ask'
-import type { ChatMessageItem } from '../types/chat'
+import type {
+  ApiChatHistoryResponse,
+  ApiChatMessage,
+  SubmitChatRequest,
+} from '../types/chat'
 import type { ApiLeaderboardResponse } from '../types/leaderboard'
 import type {
   ApiBallEvent,
@@ -10,9 +14,10 @@ import type {
 import type {
   MyPredictionsResponse,
   PredictionHistoryItem,
+  PredictionReceipt,
   SubmitPredictionRequest,
 } from '../types/prediction'
-import { apiClient } from './client'
+import { apiClient, type AppAxiosRequestConfig } from './client'
 
 export const DEFAULT_MATCH_ID = 'demo'
 
@@ -28,6 +33,8 @@ export const MATCH_API_ENDPOINTS = {
   myPredictions: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/predictions/me`,
   leaderboard: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/leaderboard`,
   chat: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/chat`,
+  chatHistory: (matchId: string, limit = 50) =>
+    `/matches/${encodeURIComponent(matchId)}/chat?limit=${encodeURIComponent(String(limit))}`,
   ask: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/ask`,
   wsPath: (matchId: string, since = 0) =>
     `/ws?matchId=${encodeURIComponent(matchId)}&since=${encodeURIComponent(String(since))}`,
@@ -79,11 +86,10 @@ export async function fetchMyPredictions(
 export async function submitPrediction(
   matchId: string,
   payload: SubmitPredictionRequest,
-): Promise<PredictionHistoryItem | MyPredictionsResponse> {
-  const { data } = await apiClient.post<PredictionHistoryItem | MyPredictionsResponse>(
-    MATCH_API_ENDPOINTS.predictions(matchId),
-    payload,
-  )
+): Promise<PredictionReceipt | PredictionHistoryItem | MyPredictionsResponse> {
+  const { data } = await apiClient.post<
+    PredictionReceipt | PredictionHistoryItem | MyPredictionsResponse
+  >(MATCH_API_ENDPOINTS.predictions(matchId), payload)
   return data
 }
 
@@ -98,13 +104,36 @@ export async function fetchLeaderboard(
   return data
 }
 
+export async function fetchChatHistory(
+  matchId: string,
+  limit = 50,
+  signal?: AbortSignal,
+): Promise<ApiChatHistoryResponse> {
+  const config: AppAxiosRequestConfig = {
+    signal,
+    // Public read endpoint may return default 401 before chat controller is deployed;
+    // do not log out an authenticated user on an unmatched route probe.
+    skipAuthExpiry: true,
+  }
+  const { data } = await apiClient.get<ApiChatHistoryResponse>(
+    MATCH_API_ENDPOINTS.chatHistory(matchId, limit),
+    config,
+  )
+  return data
+}
+
 export async function postChatMessage(
   matchId: string,
-  body: string,
-): Promise<ChatMessageItem> {
-  const { data } = await apiClient.post<ChatMessageItem>(MATCH_API_ENDPOINTS.chat(matchId), {
-    message: body,
-  })
+  payload: SubmitChatRequest,
+): Promise<ApiChatMessage> {
+  const config: AppAxiosRequestConfig = {
+    skipAuthExpiry: true,
+  }
+  const { data } = await apiClient.post<ApiChatMessage>(
+    MATCH_API_ENDPOINTS.chat(matchId),
+    payload,
+    config,
+  )
   return data
 }
 

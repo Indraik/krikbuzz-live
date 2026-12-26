@@ -9,6 +9,8 @@ import {
   buildPredictionRequest,
   isMyPredictionsResponse,
   isPredictionHistoryItem,
+  isPredictionReceipt,
+  mapReceiptToHistoryItem,
 } from '../features/predictions/mappers'
 import type { MyPredictionsResponse, PredictionBucket } from '../types/prediction'
 import { useAuthStore } from './authStore'
@@ -22,7 +24,13 @@ interface PredictionStore {
   conflictMessage: string | null
   unavailable: boolean
   loadMyPredictions: (matchId?: string) => Promise<void>
-  submit: (matchId: string, innings: number, over: number, bucket: PredictionBucket) => Promise<boolean>
+  submit: (
+    matchId: string,
+    innings: number,
+    over: number,
+    bucket: PredictionBucket,
+    sessionId?: number | null,
+  ) => Promise<boolean>
   clearConflict: () => void
   reset: () => void
 }
@@ -77,8 +85,7 @@ export const usePredictionStore = create<PredictionStore>((set, get) => ({
     }
   },
 
-  submit: async (matchId, innings, over, bucket) => {
-    // Immediate synchronous guard prevents duplicate submissions while pending.
+  submit: async (matchId, innings, over, bucket, sessionId) => {
     if (get().submitting) return false
 
     const isAuthenticated = useAuthStore.getState().status === 'authenticated'
@@ -89,23 +96,31 @@ export const usePredictionStore = create<PredictionStore>((set, get) => ({
 
     set({ submitting: true, error: null, conflictMessage: null })
     try {
-      const payload = buildPredictionRequest(innings, over, bucket)
+      const resolvedSessionId = sessionId ?? get().data?.sessionId ?? null
+      const payload = buildPredictionRequest(innings, over, bucket, resolvedSessionId)
       const result = await submitPredictionApi(matchId, payload)
 
       if (isMyPredictionsResponse(result)) {
-        set({ data: result, submitting: false, error: null, conflictMessage: null, unavailable: false })
-      } else if (isPredictionHistoryItem(result)) {
+        set({
+          data: result,
+          submitting: false,
+          error: null,
+          conflictMessage: null,
+          unavailable: false,
+        })
+      } else if (isPredictionReceipt(result) || isPredictionHistoryItem(result)) {
+        const item = isPredictionReceipt(result) ? mapReceiptToHistoryItem(result) : result
         const current = get().data
         if (current) {
           const nextHistory = [
-            result,
-            ...current.history.filter((h) => h.id !== result.id),
-          ]
+            ...current.history.filter((h) => h.id !== item.id),
+            item,
+          ].sort((a, b) => a.innings - b.innings || a.over - b.over)
           set({
             data: {
               ...current,
               canPredict: false,
-              currentPrediction: result,
+              currentPrediction: item,
               history: nextHistory,
             },
             submitting: false,
@@ -116,7 +131,7 @@ export const usePredictionStore = create<PredictionStore>((set, get) => ({
         } else {
           set({ submitting: false })
         }
-        // Refresh authoritative eligibility from backend after successful submission.
+        // Reconcile authoritative eligibility and history from backend.
         void get().loadMyPredictions(matchId)
       } else {
         set({ submitting: false })
@@ -131,7 +146,6 @@ export const usePredictionStore = create<PredictionStore>((set, get) => ({
           conflictMessage: normalized.message || 'This over is no longer open for prediction.',
           error: null,
         })
-        // HTTP 409: immediately refresh current eligibility from backend.
         void get().loadMyPredictions(matchId)
         return false
       }

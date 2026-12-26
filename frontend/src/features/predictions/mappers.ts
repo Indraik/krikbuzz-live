@@ -4,6 +4,7 @@ import {
   type PredictionBucket,
   type PredictionHistoryItem,
   type PredictionOutcome,
+  type PredictionReceipt,
   type PredictionStatus,
   type SubmitPredictionRequest,
 } from '../../types/prediction.ts'
@@ -24,6 +25,31 @@ export function isPredictionBucket(value: unknown): value is PredictionBucket {
 
 export function isPredictionStatus(value: unknown): value is PredictionStatus {
   return typeof value === 'string' && PREDICTION_STATUSES.includes(value as PredictionStatus)
+}
+
+export function isPredictionReceipt(value: unknown): value is PredictionReceipt {
+  if (!isRecord(value)) return false
+  if (!isFiniteInt(value.id) || value.id < 1) return false
+  if (typeof value.matchId !== 'string' || value.matchId.length === 0) return false
+  if (!isFiniteInt(value.sessionId) || value.sessionId < 1) return false
+  if (!isFiniteInt(value.innings) || !isFiniteInt(value.over)) return false
+  if (!isPredictionBucket(value.bucket)) return false
+  if (value.pointsEarned !== null && !isFiniteInt(value.pointsEarned)) return false
+  if (!isPredictionStatus(value.status)) return false
+  return true
+}
+
+export function mapReceiptToHistoryItem(receipt: PredictionReceipt): PredictionHistoryItem {
+  return {
+    id: receipt.id,
+    innings: receipt.innings,
+    over: receipt.over,
+    bucket: receipt.bucket,
+    actualRuns: null,
+    actualBucket: null,
+    pointsEarned: receipt.pointsEarned,
+    status: receipt.status,
+  }
 }
 
 export function isPredictionHistoryItem(value: unknown): value is PredictionHistoryItem {
@@ -57,19 +83,25 @@ export function isMyPredictionsResponse(value: unknown): value is MyPredictionsR
 }
 
 /**
- * Maps validated UI selection into the documented prediction request body.
- * Intentionally omits optional sessionId until confirmed in docs/API.md.
+ * Maps validated UI selection into the authoritative POST /api/matches/{id}/predictions body.
+ * Includes optional positive `sessionId` (documented in docs/API.md) to prevent delayed
+ * submissions from landing in a new session after rollover.
  */
 export function buildPredictionRequest(
   innings: number,
   over: number,
   bucket: PredictionBucket,
+  sessionId?: number | null,
 ): SubmitPredictionRequest {
-  return {
+  const payload: SubmitPredictionRequest = {
     innings,
     over,
     bucket,
   }
+  if (typeof sessionId === 'number' && Number.isInteger(sessionId) && sessionId > 0) {
+    payload.sessionId = sessionId
+  }
+  return payload
 }
 
 export function derivePredictionOutcome(entry: PredictionHistoryItem): PredictionOutcome {

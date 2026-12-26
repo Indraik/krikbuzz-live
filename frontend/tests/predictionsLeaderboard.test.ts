@@ -14,6 +14,8 @@ import {
   formatPredictionPoints,
   isMyPredictionsResponse,
   isPredictionBucket,
+  isPredictionReceipt,
+  mapReceiptToHistoryItem,
 } from '../src/features/predictions/mappers.ts'
 import type { ApiLeaderboardEntry, ApiLeaderboardWsEvent } from '../src/types/leaderboard.ts'
 import type { PredictionHistoryItem } from '../src/types/prediction.ts'
@@ -94,10 +96,39 @@ function applyRestLeaderboard(
 }
 
 describe('Prediction mapping and UI state helpers', () => {
-  it('builds exact POST payload without unconfirmed sessionId', () => {
-    const req = buildPredictionRequest(1, 12, '6-10')
-    assert.deepEqual(req, { innings: 1, over: 12, bucket: '6-10' })
-    assert.equal('sessionId' in req, false)
+  it('builds exact POST payload with optional sessionId when available', () => {
+    assert.deepEqual(buildPredictionRequest(1, 12, '6-10'), {
+      innings: 1,
+      over: 12,
+      bucket: '6-10',
+    })
+    assert.deepEqual(buildPredictionRequest(1, 12, '6-10', 10), {
+      innings: 1,
+      over: 12,
+      bucket: '6-10',
+      sessionId: 10,
+    })
+    const receipt = {
+      id: 51,
+      matchId: 'demo',
+      sessionId: 10,
+      innings: 1,
+      over: 12,
+      bucket: '6-10' as const,
+      pointsEarned: null,
+      status: 'PENDING' as const,
+    }
+    assert.equal(isPredictionReceipt(receipt), true)
+    assert.deepEqual(mapReceiptToHistoryItem(receipt), {
+      id: 51,
+      innings: 1,
+      over: 12,
+      bucket: '6-10',
+      actualRuns: null,
+      actualBucket: null,
+      pointsEarned: null,
+      status: 'PENDING',
+    })
   })
 
   it('validates allowed bucket values only', () => {

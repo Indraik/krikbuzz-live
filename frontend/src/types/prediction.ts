@@ -23,6 +23,19 @@ export interface SubmitPredictionRequest {
   innings: number
   over: number
   bucket: PredictionBucket
+  sessionId?: number
+}
+
+/** Matches PredictionDtos.Receipt returned by POST /api/matches/{id}/predictions (HTTP 201) */
+export interface PredictionReceipt {
+  id: number
+  matchId: string
+  sessionId: number
+  innings: number
+  over: number
+  bucket: PredictionBucket
+  pointsEarned: number | null
+  status: PredictionStatus
 }
 
 export interface PredictionHistoryItem {

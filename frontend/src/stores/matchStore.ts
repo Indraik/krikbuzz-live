@@ -23,6 +23,7 @@ import type {
   DeliveryFlashKind,
 } from '../types/match'
 import { useAuthStore } from './authStore'
+import { useChatStore } from './chatStore'
 import { useLeaderboardStore } from './leaderboardStore'
 import { usePredictionStore } from './predictionStore'
 
@@ -324,8 +325,12 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
             schedulePredictionRefresh(matchId)
           }
         },
+        onChat: (event) => {
+          useChatStore.getState().handleWsEvent(event, matchId)
+        },
         onReconnectOpen: () => {
           void useLeaderboardStore.getState().loadLeaderboard(matchId)
+          void useChatStore.getState().loadHistory(matchId)
           schedulePredictionRefresh(matchId)
         },
         onFallbackPoll: () => handleFallbackPoll(matchId),
@@ -358,6 +363,7 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     }
 
     void useLeaderboardStore.getState().loadLeaderboard(matchId)
+    void useChatStore.getState().loadHistory(matchId)
     if (useAuthStore.getState().status === 'authenticated') {
       void usePredictionStore.getState().loadMyPredictions(matchId)
     }
@@ -435,6 +441,7 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
 
     retry: async (matchId = DEFAULT_MATCH_ID) => {
       void useLeaderboardStore.getState().loadLeaderboard(matchId)
+      void useChatStore.getState().loadHistory(matchId)
       if (useAuthStore.getState().status === 'authenticated') {
         void usePredictionStore.getState().loadMyPredictions(matchId)
       }

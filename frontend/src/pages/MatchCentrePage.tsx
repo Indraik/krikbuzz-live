@@ -11,6 +11,7 @@ import { ScorecardTable } from '../features/match/ScorecardTable'
 import { PredictionPanel } from '../features/predictions/PredictionPanel'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useAuthStore } from '../stores/authStore'
+import { useChatStore } from '../stores/chatStore'
 import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
 import { useLeaderboardStore } from '../stores/leaderboardStore'
 import { useMatchStore } from '../stores/matchStore'
@@ -57,6 +58,16 @@ export function MatchCentrePage() {
   const lbUnavailable = useLeaderboardStore((s) => s.unavailable)
   const loadLeaderboard = useLeaderboardStore((s) => s.loadLeaderboard)
 
+  const chatMessages = useChatStore((s) => s.messages)
+  const chatLoading = useChatStore((s) => s.loading)
+  const chatSending = useChatStore((s) => s.sending)
+  const chatUnavailable = useChatStore((s) => s.unavailable)
+  const chatErrorKind = useChatStore((s) => s.errorKind)
+  const chatErrorMessage = useChatStore((s) => s.errorMessage)
+  const chatRetryUntilMs = useChatStore((s) => s.retryUntilMs)
+  const loadChatHistory = useChatStore((s) => s.loadHistory)
+  const sendChatMessage = useChatStore((s) => s.sendMessage)
+
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
   const selectPreviewBucket = useDevPreviewStore((s) => s.selectPreviewBucket)
@@ -67,7 +78,7 @@ export function MatchCentrePage() {
   const recentBalls = isPreview ? previewData.scorecard.lastSix : sync.recentBalls
   const feedBalls = isPreview ? previewData.scorecard.lastSix : sync.feedBalls
   const leaderboard = isPreview ? previewData.leaderboard : lbData.entries
-  const chatMessages = isPreview ? previewData.chatMessages : []
+  const activeChatMessages = isPreview ? previewData.chatMessages : chatMessages
   const predictionData = isPreview ? previewData.predictions : predData
 
   const predictionElement = (compact: boolean) => (
@@ -104,6 +115,26 @@ export function MatchCentrePage() {
       onRetry={() => void loadLeaderboard(DEFAULT_MATCH_ID)}
       compact
       limit={5}
+    />
+  )
+
+  const chatElement = (
+    <FanChatPanel
+      messages={activeChatMessages}
+      currentUserId={isPreview ? 13 : user?.id ?? null}
+      isAuthenticated={isPreview ? true : isAuthenticated}
+      loading={!isPreview && chatLoading}
+      sending={!isPreview && chatSending}
+      unavailable={!isPreview && chatUnavailable}
+      errorKind={!isPreview ? chatErrorKind : 'none'}
+      errorMessage={!isPreview ? chatErrorMessage : null}
+      retryUntilMs={!isPreview ? chatRetryUntilMs : null}
+      onRetry={() => void loadChatHistory(DEFAULT_MATCH_ID)}
+      onSend={
+        isPreview
+          ? undefined
+          : (text) => sendChatMessage(DEFAULT_MATCH_ID, text)
+      }
     />
   )
 
@@ -185,11 +216,7 @@ export function MatchCentrePage() {
             )}
             {activeTab === 'chat' && (
               <div id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
-                <FanChatPanel
-                  messages={chatMessages}
-                  isAuthenticated={isAuthenticated}
-                  isAvailable={false}
-                />
+                {chatElement}
               </div>
             )}
             {activeTab === 'ask' && (
@@ -217,11 +244,7 @@ export function MatchCentrePage() {
         >
           {predictionElement(true)}
           {leaderboardElement}
-          <FanChatPanel
-            messages={chatMessages}
-            isAuthenticated={isAuthenticated}
-            isAvailable={false}
-          />
+          {chatElement}
           <AskMatchPanel
             isAuthenticated={isAuthenticated}
             isAvailable={false}

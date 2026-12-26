@@ -1,6 +1,8 @@
 import { MATCH_API_ENDPOINTS } from '../api/match'
+import { isApiChatWsEvent } from '../features/chat/mappers'
 import { isApiLeaderboardWsEvent } from '../features/leaderboard/mappers'
 import { isApiBallEvent } from '../features/match/mappers'
+import type { ApiChatWsEvent } from '../types/chat'
 import type { SocketConnectionStatus, SyncTransport } from '../types/common'
 import type { ApiLeaderboardWsEvent } from '../types/leaderboard'
 import type { ApiBallEvent } from '../types/match'
@@ -8,14 +10,15 @@ import type { ApiBallEvent } from '../types/match'
 export interface MatchWsMessageHandlers {
   onBall: (ball: ApiBallEvent) => void
   onLeaderboard?: (event: ApiLeaderboardWsEvent) => void
+  onChat?: (event: ApiChatWsEvent) => void
 }
 
-export type WsDispatchResult = 'ball' | 'leaderboard' | 'ignored'
+export type WsDispatchResult = 'ball' | 'leaderboard' | 'chat' | 'ignored'
 
 /**
  * Pure dispatcher that routes incoming WebSocket JSON frames by `type`.
  * Only valid `ball` frames invoke `onBall` (and thus touch the sequence cursor).
- * `leaderboard` frames and unknown/malformed non-ball frames never break ball sync.
+ * `leaderboard`, `chat`, and unknown/malformed frames never break ball sync.
  */
 export function dispatchMatchWsMessage(
   rawData: string,
@@ -50,6 +53,14 @@ export function dispatchMatchWsMessage(
     return 'ignored'
   }
 
+  if (msgType === 'chat') {
+    if (isApiChatWsEvent(parsed)) {
+      handlers.onChat?.(parsed)
+      return 'chat'
+    }
+    return 'ignored'
+  }
+
   return 'ignored'
 }
 
@@ -58,6 +69,7 @@ export interface MatchWebSocketCallbacks {
   onStatusChange: (status: SocketConnectionStatus, transport: SyncTransport, message?: string) => void
   onBall: (ball: ApiBallEvent) => void
   onLeaderboard: (event: ApiLeaderboardWsEvent) => void
+  onChat: (event: ApiChatWsEvent) => void
   onReconnectOpen: () => void
   onFallbackPoll: () => Promise<void>
 }
@@ -98,7 +110,7 @@ export function computeBackoffDelay(
 
 /**
  * Single native browser WebSocket manager for one match subscription.
- * Supports `ball` and `leaderboard` events on the same socket.
+ * Supports `ball`, `leaderboard`, and `chat` events on the same socket.
  */
 export class MatchWebSocketManager {
   private readonly matchId: string
@@ -171,16 +183,14 @@ export class MatchWebSocketManager {
     this.callbacks.onStatusChange(
       isRetry ? 'RECONNECTING' : 'CONNECTING',
       this.pollTimer !== null ? 'polling' : 'websocket',
-      isRetry
-        ? 'Reconnecting live updates…'
-        : 'Connecting to live updates…',
+      isRetry ? 'Reconnecting live updates…' : 'Connecting to live updates…',
     )
 
     let ws: WebSocket
     try {
       ws = new WebSocket(url)
     } catch {
-      this.handleFailure(currentGen, 'Unable to open WebSocket connection.')
+      this.handleFailure(currentGen, 'Unable to open live connection.')
       return
     }
 
@@ -194,7 +204,6 @@ export class MatchWebSocketManager {
       const isReconnect = this.hasOpenedOnce || isRetry
       this.hasOpenedOnce = true
       this.reconnectAttempt = 0
-      // Real native WebSocket restored: stop any fallback REST polling immediately.
       this.stopFallbackPolling()
       this.callbacks.onStatusChange('LIVE', 'websocket', 'Live updates connected')
       if (isReconnect) {
@@ -209,6 +218,7 @@ export class MatchWebSocketManager {
       dispatchMatchWsMessage(event.data, {
         onBall: this.callbacks.onBall,
         onLeaderboard: this.callbacks.onLeaderboard,
+        onChat: this.callbacks.onChat,
       })
     }
 
@@ -241,11 +251,7 @@ export class MatchWebSocketManager {
 
     this.startFallbackPolling()
 
-    this.callbacks.onStatusChange(
-      'RECONNECTING',
-      'polling',
-      `${reason} Reconnecting…`,
-    )
+    this.callbacks.onStatusChange('RECONNECTING', 'polling', `${reason} Reconnecting…`)
 
     this.clearReconnectTimer()
     this.reconnectTimer = window.setTimeout(() => {

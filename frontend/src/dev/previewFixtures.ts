@@ -254,10 +254,19 @@ export function createPreviewFixtures(): DevPreviewData {
     chatMessages: [
       {
         id: 1,
+        matchId: 'demo',
         userId: 11,
-        userName: 'Ananya (preview)',
-        body: 'Preview message: Crucial over from Cummins right here.',
+        name: 'Ananya Kapoor',
+        text: 'Crucial over from Cummins right here!',
         createdAt: '2026-12-26T10:32:40Z',
+      },
+      {
+        id: 2,
+        matchId: 'demo',
+        userId: 13,
+        name: 'Priya Sharma',
+        text: 'India still ahead of the required rate.',
+        createdAt: '2026-12-26T10:33:15Z',
       },
     ],
     predictions: {

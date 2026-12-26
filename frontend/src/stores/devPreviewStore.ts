@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { AskAnswer } from '../types/ask'
-import type { ChatMessageItem } from '../types/chat'
+import type { ApiChatMessage } from '../types/chat'
 import type { ApiLeaderboardEntry } from '../types/leaderboard'
 import type { ApiScorecardResponse } from '../types/match'
 import type { MyPredictionsResponse, PredictionBucket } from '../types/prediction'
@@ -15,7 +15,7 @@ export const isDevPreviewAllowed =
 export interface DevPreviewData {
   scorecard: ApiScorecardResponse
   leaderboard: ApiLeaderboardEntry[]
-  chatMessages: ChatMessageItem[]
+  chatMessages: ApiChatMessage[]
   predictions: MyPredictionsResponse
   sampleAsk: AskAnswer
 }

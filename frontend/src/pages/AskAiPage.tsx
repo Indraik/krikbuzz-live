@@ -1,13 +1,25 @@
 import { Sparkles } from 'lucide-react'
+import { DEFAULT_MATCH_ID } from '../api/match'
 import { AskMatchPanel } from '../features/ask/AskMatchPanel'
 import { FanChatPanel } from '../features/chat/FanChatPanel'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useAuthStore } from '../stores/authStore'
+import { useChatStore } from '../stores/chatStore'
 import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
 
 export function AskAiPage() {
   useDocumentTitle('Ask AI')
   const isAuthenticated = useAuthStore((s) => s.status === 'authenticated')
+  const user = useAuthStore((s) => s.user)
+  const chatMessages = useChatStore((s) => s.messages)
+  const chatLoading = useChatStore((s) => s.loading)
+  const chatSending = useChatStore((s) => s.sending)
+  const chatUnavailable = useChatStore((s) => s.unavailable)
+  const chatErrorKind = useChatStore((s) => s.errorKind)
+  const chatErrorMessage = useChatStore((s) => s.errorMessage)
+  const chatRetryUntilMs = useChatStore((s) => s.retryUntilMs)
+  const loadChatHistory = useChatStore((s) => s.loadHistory)
+  const sendChatMessage = useChatStore((s) => s.sendMessage)
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
   const isPreview = isDevPreviewAllowed && previewEnabled && previewData !== null
@@ -40,9 +52,17 @@ export function AskAiPage() {
         </div>
         <div className="lg:col-span-5">
           <FanChatPanel
-            messages={isPreview ? previewData.chatMessages : []}
-            isAuthenticated={isAuthenticated}
-            isAvailable={false}
+            messages={isPreview ? previewData.chatMessages : chatMessages}
+            currentUserId={isPreview ? 13 : user?.id ?? null}
+            isAuthenticated={isPreview ? true : isAuthenticated}
+            loading={!isPreview && chatLoading}
+            sending={!isPreview && chatSending}
+            unavailable={!isPreview && chatUnavailable}
+            errorKind={!isPreview ? chatErrorKind : 'none'}
+            errorMessage={!isPreview ? chatErrorMessage : null}
+            retryUntilMs={!isPreview ? chatRetryUntilMs : null}
+            onRetry={() => void loadChatHistory(DEFAULT_MATCH_ID)}
+            onSend={isPreview ? undefined : (text) => sendChatMessage(DEFAULT_MATCH_ID, text)}
           />
         </div>
       </div>
