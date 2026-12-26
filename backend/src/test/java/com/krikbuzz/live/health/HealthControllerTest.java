@@ -5,6 +5,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.test.context.support.TestPropertySourceUtils;
+import com.krikbuzz.live.TestKey;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
@@ -24,6 +26,7 @@ class HealthControllerTest {
     @BeforeEach
     void setUp() {
         context.setServletContext(new MockServletContext());
+        TestPropertySourceUtils.addInlinedPropertiesToEnvironment(context, "krikbuzz.jwt.secret=" + TestKey.key());
         context.register(WebConfig.class, SecurityConfig.class, HealthController.class);
         context.refresh();
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
@@ -44,6 +47,6 @@ class HealthControllerTest {
 
     @Test
     void otherPathsRequireAuthentication() throws Exception {
-        mvc.perform(get("/api/private")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/private")).andExpect(status().isUnauthorized());
     }
 }

@@ -2,7 +2,25 @@
 
 ## Current implementation
 
-The React application checks GET /api/health on page load and manual retry. Spring Security permits this route and protects the rest. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Only the health controller is public. No accounts, simulation, chat processing or AI calls are implemented.
+The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. The frontend has no account screens yet.
+
+## Authentication and authorization
+
+1. Public POST /api/auth/signup accepts name, email and password. DTOs strip surrounding whitespace from names and email and lowercase email using Locale.ROOT. Bean Validation enforces length and format. BCrypt receives the original password only after the UTF-8 byte limit check. Public signup always inserts FAN and ignores client role input.
+2. Signup uses a transaction and PostgreSQL ON CONFLICT (lower(email)) DO NOTHING. The unique index resolves concurrent submissions. A losing signup returns 409. The optional admin runner uses the same insert policy and leaves all existing rows unchanged, even across simultaneous starts.
+3. Public POST /api/auth/login performs a case-insensitive lookup and BCrypt comparison, using a dummy hash for an unknown account. Both invalid cases return the same 401. Both successful flows issue a fresh JWT and a DTO containing only id, email, name and role.
+4. Spring Security's Nimbus encoder signs HS256 tokens with the Base64-decoded JWT_SECRET. Claims include issuer https://krikbuzz.live, user ID as subject, issue time, expiry, unique token ID and role. The resource server verifies HS256, signature, issuer, required expiry with zero clock skew, positive user ID and recognized role. Keep instance clocks synchronized.
+5. The role maps to ROLE_FAN or ROLE_ADMIN. GET /api/auth/me uses the verified subject to load current account details. Other authorization decisions use issued claims until expiration. There is no revocation store. Rotating the shared key invalidates all outstanding tokens.
+
+| Access | Method and paths |
+| --- | --- |
+| Public | GET /api/health, POST /api/auth/signup, POST /api/auth/login |
+| Public, future handlers | GET /api/matches, GET /api/matches/*/balls, GET /api/matches/*/leaderboard, GET /ws |
+| Authenticated | GET /api/auth/me and all otherwise unmatched routes |
+| Authenticated, future handlers | POST /api/matches/*/predictions, POST /api/matches/*/chat, POST /api/matches/*/ask |
+| ADMIN, future handler | POST /api/matches/*/simulate |
+
+Security is stateless. No form login, HTTP Basic or cookie session supplies authentication. CSRF protection is disabled for this explicit bearer-header flow. Revisit that decision if browser-managed authentication is introduced. Explicit CORS origins allow GET, POST and preflight with Authorization and Content-Type headers. Credentialed CORS is disabled. Filter and MVC failures use a numeric status and a safe message without exception details.
 
 ## Planned modular monolith
 
@@ -13,7 +31,7 @@ flowchart LR
   UI[React client] -->|GET /api/health via Vite| Health
   subgraph Spring Boot
     Health[Security and MVC health]
-    API[Feature controllers and JWT]
+    API[Auth controller and JWT]
     Game[Match simulation and replay]
     Fans[Predictions, leaderboard and chat]
     Socket[Native WebSocket delivery]
@@ -21,6 +39,8 @@ flowchart LR
     Storage[Flyway and JPA]
   end
   Storage --> PG[(PostgreSQL)]
+  Client[HTTP client] --> API
+  API --> Storage
   UI -.-> API
   API -.-> Game
   API -.-> Fans
@@ -70,14 +90,14 @@ Overs start at **1** in both balls and predictions. delivery_number starts at 1 
 
 ### Engagement and lookups
 
-- A unique lower(email) index matches the repository lookup. Future account creation must store only password hashes. Subscription endpoints are unique. Keep endpoint, p256dh, auth and password hashes out of DTOs and logs.
+- A unique lower(email) index matches the repository lookup. Accounts store only BCrypt hashes. Subscription endpoints are unique. Keep endpoint, p256dh, auth and password hashes out of DTOs and logs.
 - One prediction per (user_id, innings_id, over_number) is enforced by its unique index. Buckets are exactly 0-5, 6-10 and 11+. Unscored points and scored_at are both NULL. Settled points are 0, 3 or 10. Partial indexes cover pending predictions by innings and over, and scored rows by innings and user including points. Sum predictions for standings. There is no leaderboard table.
 - Store only approved chat messages of 1–500 characters. Future moderation runs before insertion. Recent history uses match_id then descending created_at and id to break ties.
 - Unique ball_id limits commentary to one row per ball. Unique innings_id limits summaries to one per innings with three required highlights. Sources distinguish GENERATED, CACHED_AI and FALLBACK.
 
 ## Planned modules
 
-- Identity will provide FAN and ADMIN permissions. Feature controllers will exchange DTOs and delegate business rules and transaction boundaries to services. Repositories will handle persistence.
+- Future feature controllers will exchange DTOs and delegate business rules and transaction boundaries to services. Repositories will handle persistence.
 - Matches will maintain the always-live `demo` match. Store deliveries with a unique match ID and sequence pair. Commit each ball and score change together before publishing. Read missed deliveries in sequence from PostgreSQL on reconnect.
 - Prediction services will settle overs. Chat services will moderate and rate-limit submissions.
 - Native WebSocket JSON will deliver scores and chat. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.

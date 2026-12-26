@@ -15,11 +15,18 @@
 - [x] Database-independent prediction bucket tests
 - [x] Opt-in PostgreSQL startup and rollback constraint checks
 
+## Phase 3
+
+- [x] Validated FAN signup, BCrypt login and authenticated current-user lookup
+- [x] Stateless HS256 bearer verification, method-specific role enforcement, CORS and JSON errors
+- [x] Optional insert-only administrator bootstrap
+- [x] MVC security tests and HTTP verification on isolated PostgreSQL
+
 ## Competition backlog
 
-Storage and the foundation page are in place. The complete requirements remain pending.
+M1 covers the backend APIs and role policy. The frontend remains the Phase 1 connectivity page. Future routes have security rules only.
 
-- [ ] M1 — Authentication and roles
+- [x] M1 — Authentication and roles
 - [ ] M2 — Live feed and scoring
 - [ ] M3 — WebSocket realtime and reconnect replay
 - [ ] M4 — Predictions and leaderboard

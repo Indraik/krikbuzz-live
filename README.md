@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 2 adds the PostgreSQL schema, seed data and JPA repositories to the connectivity page and backend foundation. The only public API is `GET /api/health`, which returns HTTP 200 and `{"status":"ok"}` when the application is running.
+Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 3 provides backend signup, login and current-user APIs. The UI remains a connectivity page. Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
 
 ## Stack
 
@@ -27,6 +27,12 @@ cd backend
 $env:DB_URL = 'jdbc:postgresql://localhost:5432/krikbuzz'
 $env:DB_USERNAME = Read-Host 'PostgreSQL role'
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PostgreSQL password' -AsSecureString)).Password
+# Generate a new local signing key once per development session.
+$key = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($key) } finally { $rng.Dispose() }
+$env:JWT_SECRET = [Convert]::ToBase64String($key)
+[Array]::Clear($key, 0, $key.Length)
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -49,7 +55,7 @@ SELECT (SELECT count(*) FROM match_sessions) AS sessions, (SELECT count(*) FROM 
 
 Expect HTTP 200, three successful versions and 11 players each for India and Australia. A fresh installation has one enabled 20-over T20 match named `demo`, sequence zero and no sessions or balls. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
 
-For automated verification use a **separate, new test database**. In a fresh PowerShell terminal from the project root run the following with a local role that can create databases. The integration test starts Spring Boot on a random loopback port, applies and validates migrations, checks the seed, takes a match lock and tests HTTP health. The SQL checks roll back their rows. Identity counters may advance. The test database remains available for inspection.
+For automated verification use a **separate, new test database**. In a fresh PowerShell terminal from the project root run the following with a local role that can create databases. The integration tests supply isolated keys and credentials, start Spring Boot on random loopback ports, validate migrations and seed data, take a match lock and exercise the HTTP APIs. AuthIT inserts test accounts. Its guard requires a loopback JDBC URL and the generated test database name below. The SQL constraint checks roll back their rows. Identity counters may advance. The test database remains available for inspection.
 
 ```powershell
 cd backend
@@ -59,7 +65,7 @@ createdb -h localhost -p 5432 -U $env:DB_USERNAME -W $db
 if ($LASTEXITCODE) { throw 'Test database creation failed' }
 $env:DB_URL = "jdbc:postgresql://localhost:5432/$db"
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PostgreSQL password' -AsSecureString)).Password
-.\mvnw.cmd "-Dtest=DatabaseIT" test
+.\mvnw.cmd "-Dtest=DatabaseIT,AuthIT" test
 if ($LASTEXITCODE) { throw 'Database integration check failed' }
 psql -X -h localhost -p 5432 -U $env:DB_USERNAME -W -d $db -v ON_ERROR_STOP=1 -f ..\tests\constraints.sql
 ```
@@ -83,12 +89,50 @@ Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api
 | DB_URL | Required PostgreSQL JDBC URL |
 | DB_USERNAME | Required database role |
 | DB_PASSWORD | Required local database password |
-| JWT_SECRET | Reserved for authentication |
+| JWT_SECRET | Required standard Base64 encoding of at least 32 cryptographically random bytes |
+| JWT_EXPIRATION_SECONDS | Optional positive integer, default 86400 (24 hours) |
+| ADMIN_EMAIL | Optional bootstrap account email |
+| ADMIN_PASSWORD | Optional bootstrap password, same policy as signup |
+| ADMIN_NAME | Optional bootstrap display name |
+| CORS_ALLOWED_ORIGINS | Comma-separated exact origins, default http://localhost:5173 |
 | GEMINI_API_KEY | Reserved for AI |
 | GROQ_API_KEY | Reserved for AI |
 | REDIS_URL | Reserved for Pub/Sub |
 
 Leave reserved values empty. Keep secrets out of the frontend, including all VITE_ variables.
+
+Use a stable signing key shared by the backend instances of a single environment. Generating a new key invalidates previous tokens. Startup rejects missing, malformed or undersized keys. Omit optional variables to use defaults.
+
+### Optional administrator
+
+To provision a new admin, set all three variables in the backend terminal before starting the application.
+
+```powershell
+$env:ADMIN_NAME = Read-Host 'Admin name'
+$env:ADMIN_EMAIL = Read-Host 'Admin email'
+$env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Admin password' -AsSecureString)).Password
+```
+
+Missing or blank values disable bootstrap. Invalid complete settings fail startup. An existing account retains its password, name and role, including a FAN with the same email. Remove the three variables from the startup environment after provisioning. There is no seeded password.
+
+### Authentication examples
+
+In another PowerShell terminal, register a fresh test account. Use a nonblank name of up to 100 characters, a valid email of up to 254 characters and a nonblank password of at least 8 characters and at most 72 UTF-8 bytes. Password whitespace is preserved. The commands keep tokens out of console output.
+
+```powershell
+$base = 'http://localhost:8080/api/auth'
+$email = Read-Host 'New test email'
+$password = [System.Net.NetworkCredential]::new('', (Read-Host 'Test password' -AsSecureString)).Password
+$signup = @{ name = 'Indra'; email = $email; password = $password } | ConvertTo-Json
+$registered = Invoke-RestMethod -Method Post -Uri "$base/signup" -ContentType 'application/json; charset=utf-8' -Body $signup
+$registered.user
+$login = @{ email = $email; password = $password } | ConvertTo-Json
+$session = Invoke-RestMethod -Method Post -Uri "$base/login" -ContentType 'application/json; charset=utf-8' -Body $login
+Invoke-RestMethod -Uri "$base/me" -Headers @{ Authorization = "Bearer $($session.token)" }
+Remove-Variable password, signup, login, registered, session
+```
+
+Signup returns 201 with a token and FAN user. Login returns 200 with a fresh token and the same safe user shape. GET /api/auth/me returns id, email, name and role directly. Use HTTPS outside local development. Send tokens only in the Authorization header. Validation errors return 400, invalid credentials or bearer tokens 401, forbidden operations 403 and duplicate email 409. See [role enforcement](ARCHITECTURE.md#authentication-and-authorization).
 
 ## Development commands
 
@@ -99,7 +143,8 @@ Run `.\mvnw.cmd clean test` from backend without PostgreSQL. Run `npm.cmd run bu
 - [x] Public health check and default protection for other paths
 - [x] Responsive connectivity page with loading, retry and light/dark themes
 - [x] PostgreSQL schema, Flyway migrations, JPA repositories and demo fixture
-- [ ] Authentication, simulation, live delivery, replay and scoreboard
+- [x] Backend authentication and FAN/ADMIN role enforcement
+- [ ] Simulation, live delivery, replay and scoreboard
 - [ ] Predictions, leaderboard, moderated chat and Redis scaling
 - [ ] AI commentary, grounded Q&A and innings summaries
 - [ ] Offline PWA, wicket notifications and voice questions
@@ -108,10 +153,14 @@ See [TASKS.md](TASKS.md) for tracking and [ARCHITECTURE.md](ARCHITECTURE.md) for
 
 ## Test login
 
-Pending. No application accounts or login endpoints exist.
+Register a local FAN or use the optional admin bootstrap above. No shared test credentials are published.
+
+Phase 3 verification passed 14 database-independent tests and five integration tests on isolated PostgreSQL 18.1, plus the rollback SQL checks. The simulation authorization probe exists only in MVC tests.
 
 ## AI usage log
 
 Phase 1 used OpenAI Codex to invoke Spring Initializr and create-vite, adapt the scaffolds, write configuration, health and security code, tests, UI, SVG assets and documentation, and run Maven and npm checks. No runtime AI integration or API keys were used.
 
 Phase 2 used OpenAI Codex to design migrations and illustrative lineups, implement persistence mappings and repositories, write and run unit, startup and SQL checks against an isolated PostgreSQL instance, and update the architecture and competition checklist. No runtime AI features were added.
+
+Phase 3 used OpenAI Codex to implement and test Spring Security JWT authentication, role enforcement, account creation, admin provisioning and sanitized errors, investigate Maven metadata warnings and update documentation. No runtime AI calls were added.

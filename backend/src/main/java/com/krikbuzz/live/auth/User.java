@@ -63,6 +63,11 @@ public class User {
         this.email = email;
     }
 
+    @JsonIgnore
+    String passwordHash() {
+        return passwordHash;
+    }
+
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
     }

@@ -24,6 +24,7 @@ class DatabaseIT {
     @Test
     void startsWithValidatedSeedAndPublicHealth() throws Exception {
         try (var app = SpringApplication.run(KrikbuzzLiveApplication.class,
+                "--krikbuzz.jwt.secret=" + TestKey.key(), "--krikbuzz.admin.email=",
                 "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR")) {
             var flyway = app.getBean(Flyway.class);
             flyway.validate();
