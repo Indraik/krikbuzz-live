@@ -58,7 +58,7 @@ export function FanChatPanel({
           Fan chat
         </h2>
         <Badge variant={isAvailable ? 'emerald' : 'neutral'}>
-          {isAvailable ? 'Moderated' : 'Pending'}
+          {isAvailable ? 'Moderated' : 'Coming soon'}
         </Badge>
       </div>
 
@@ -73,8 +73,8 @@ export function FanChatPanel({
           <EmptyState
             compact
             icon={MessageCircle}
-            title="No messages yet"
-            description="Moderated fan chat opens once POST /api/matches/{id}/chat and WebSocket chat relay are active."
+            title="Chat opens soon"
+            description="Live moderated fan chat will be available here shortly."
           />
         ) : (
           messages.map((msg) => (
@@ -129,7 +129,7 @@ export function FanChatPanel({
             onChange={(e) => setDraft(e.target.value)}
             placeholder={
               !isAvailable
-                ? 'Chat endpoint not active yet'
+                ? 'Fan chat is coming soon'
                 : !isAuthenticated
                   ? 'Log in to join the conversation'
                   : 'Say something about the match…'
@@ -158,7 +158,7 @@ export function FanChatPanel({
                 to post. Messages are moderated before delivery.
               </>
             ) : !isAvailable ? (
-              'Messaging disabled until the backend chat API is available.'
+              'Chat will open shortly.'
             ) : (
               'Be respectful. Max 500 characters per message.'
             )}

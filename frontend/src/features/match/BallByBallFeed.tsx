@@ -29,7 +29,7 @@ export function BallByBallFeed({ balls, latestSeq }: BallByBallFeedProps) {
         <EmptyState
           icon={Radio}
           title="No deliveries yet"
-          description="Deliveries appear in sequence order as balls are committed and broadcast over WebSocket."
+          description="Ball-by-ball updates will appear here once play begins."
         />
       ) : (
         <ol className="divide-y divide-[var(--border)]">
@@ -54,9 +54,6 @@ export function BallByBallFeed({ balls, latestSeq }: BallByBallFeedProps) {
                       Inn {ball.innings} · {ball.bowler.name} to {ball.striker.name}
                     </p>
                     <div className="flex items-center gap-2 tabular-nums">
-                      <span className="text-[11px] text-[var(--text-subtle)]">
-                        #{ball.seq}
-                      </span>
                       <span className="text-xs font-bold text-[var(--text)]">
                         {ball.totalRuns}/{ball.totalWickets}
                       </span>

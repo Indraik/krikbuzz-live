@@ -152,7 +152,7 @@ const PREVIEW_BALLS: ApiBallEvent[] = [
 ]
 
 /**
- * Strictly development-only illustrative fixtures aligned to docs/API.md.
+ * Strictly development-only illustrative fixtures aligned to API contracts.
  * Excluded from production builds via `import.meta.env.DEV` dynamic import guard.
  */
 export function createPreviewFixtures(): DevPreviewData {
@@ -245,9 +245,11 @@ export function createPreviewFixtures(): DevPreviewData {
       result: null,
     },
     leaderboard: [
-      { rank: 1, userId: 11, userName: 'Ananya K (preview)', points: 56, predictionsCount: 8, correctCount: 4 },
-      { rank: 2, userId: 12, userName: 'Rohan M (preview)', points: 49, predictionsCount: 8, correctCount: 3 },
-      { rank: 3, userId: 13, userName: 'Priya S (preview)', points: 43, predictionsCount: 7, correctCount: 3, isCurrentUser: true },
+      { rank: 1, userId: 11, name: 'Ananya Kapoor', points: 56, correctPredictions: 4, totalPredictions: 8 },
+      { rank: 2, userId: 12, name: 'Rohan Mehta', points: 49, correctPredictions: 3, totalPredictions: 8 },
+      { rank: 3, userId: 13, name: 'Priya Sharma', points: 43, correctPredictions: 3, totalPredictions: 7 },
+      { rank: 4, userId: 14, name: 'Dev Patel', points: 36, correctPredictions: 2, totalPredictions: 8 },
+      { rank: 5, userId: 15, name: 'Meera Nair', points: 29, correctPredictions: 2, totalPredictions: 6 },
     ],
     chatMessages: [
       {
@@ -258,28 +260,54 @@ export function createPreviewFixtures(): DevPreviewData {
         createdAt: '2026-12-26T10:32:40Z',
       },
     ],
-    prediction: {
-      inningsNumber: 2,
-      overNumber: 17,
-      existing: null,
-      sampleHistory: [
+    predictions: {
+      matchId: 'demo',
+      sessionId: 1,
+      innings: 2,
+      eligibleOver: 17,
+      canPredict: true,
+      currentPrediction: null,
+      totalPoints: 13,
+      history: [
         {
-          inningsNumber: 2,
-          overNumber: 15,
+          id: 301,
+          innings: 2,
+          over: 15,
           bucket: '6-10',
           actualRuns: 9,
-          points: 10,
-          outcome: 'CORRECT',
-          submittedAt: '2026-12-26T10:28:00Z',
+          actualBucket: '6-10',
+          pointsEarned: 10,
+          status: 'SCORED',
         },
         {
-          inningsNumber: 2,
-          overNumber: 14,
+          id: 302,
+          innings: 2,
+          over: 14,
           bucket: '6-10',
           actualRuns: 12,
-          points: 3,
-          outcome: 'ADJACENT',
-          submittedAt: '2026-12-26T10:23:00Z',
+          actualBucket: '11+',
+          pointsEarned: 3,
+          status: 'SCORED',
+        },
+        {
+          id: 303,
+          innings: 2,
+          over: 13,
+          bucket: '11+',
+          actualRuns: 4,
+          actualBucket: '0-5',
+          pointsEarned: 0,
+          status: 'SCORED',
+        },
+        {
+          id: 304,
+          innings: 2,
+          over: 12,
+          bucket: '0-5',
+          actualRuns: null,
+          actualBucket: null,
+          pointsEarned: null,
+          status: 'VOID',
         },
       ],
     },

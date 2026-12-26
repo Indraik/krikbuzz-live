@@ -1,7 +1,7 @@
 import { MatchHeader } from '../features/match/MatchHeader'
 import { ScorecardTable } from '../features/match/ScorecardTable'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { useDevPreviewStore } from '../stores/devPreviewStore'
+import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
 import { useMatchStore } from '../stores/matchStore'
 
 export function ScorecardPage() {
@@ -10,7 +10,7 @@ export function ScorecardPage() {
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
 
-  const isPreview = import.meta.env.DEV && previewEnabled && previewData !== null
+  const isPreview = isDevPreviewAllowed && previewEnabled && previewData !== null
   const scorecard = isPreview ? previewData.scorecard : sync.scorecard
 
   return (

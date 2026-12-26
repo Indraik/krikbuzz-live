@@ -1,13 +1,17 @@
 import type { AskAnswer } from '../types/ask'
 import type { ChatMessageItem } from '../types/chat'
-import type { LeaderboardEntry } from '../types/leaderboard'
+import type { ApiLeaderboardResponse } from '../types/leaderboard'
 import type {
   ApiBallEvent,
   ApiMatchSummary,
   ApiReplayResponse,
   ApiScorecardResponse,
 } from '../types/match'
-import type { OverPrediction, PredictionBucket } from '../types/prediction'
+import type {
+  MyPredictionsResponse,
+  PredictionHistoryItem,
+  SubmitPredictionRequest,
+} from '../types/prediction'
 import { apiClient } from './client'
 
 export const DEFAULT_MATCH_ID = 'demo'
@@ -21,6 +25,7 @@ export const MATCH_API_ENDPOINTS = {
   balls: (matchId: string, since = 0) =>
     `/matches/${encodeURIComponent(matchId)}/balls?since=${encodeURIComponent(String(since))}`,
   predictions: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/predictions`,
+  myPredictions: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/predictions/me`,
   leaderboard: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/leaderboard`,
   chat: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/chat`,
   ask: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/ask`,
@@ -60,11 +65,22 @@ export async function fetchBallsSince(
   return data.balls
 }
 
+export async function fetchMyPredictions(
+  matchId: string,
+  signal?: AbortSignal,
+): Promise<MyPredictionsResponse> {
+  const { data } = await apiClient.get<MyPredictionsResponse>(
+    MATCH_API_ENDPOINTS.myPredictions(matchId),
+    { signal },
+  )
+  return data
+}
+
 export async function submitPrediction(
   matchId: string,
-  payload: { innings: 1 | 2; over: number; bucket: PredictionBucket },
-): Promise<OverPrediction> {
-  const { data } = await apiClient.post<OverPrediction>(
+  payload: SubmitPredictionRequest,
+): Promise<PredictionHistoryItem | MyPredictionsResponse> {
+  const { data } = await apiClient.post<PredictionHistoryItem | MyPredictionsResponse>(
     MATCH_API_ENDPOINTS.predictions(matchId),
     payload,
   )
@@ -74,8 +90,8 @@ export async function submitPrediction(
 export async function fetchLeaderboard(
   matchId: string,
   signal?: AbortSignal,
-): Promise<LeaderboardEntry[]> {
-  const { data } = await apiClient.get<LeaderboardEntry[]>(
+): Promise<ApiLeaderboardResponse> {
+  const { data } = await apiClient.get<ApiLeaderboardResponse>(
     MATCH_API_ENDPOINTS.leaderboard(matchId),
     { signal },
   )

@@ -55,11 +55,11 @@ export function AskMatchPanel({
             Ask the Match
           </h2>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            Grounded Q&amp;A strictly backed by recorded match facts. Never invents stats.
+            Answers grounded strictly in official match records.
           </p>
         </div>
         <Badge variant={isAvailable ? 'emerald' : 'neutral'}>
-          {isAvailable ? 'Grounded AI' : 'Pending API'}
+          {isAvailable ? 'Grounded AI' : 'Coming soon'}
         </Badge>
       </div>
 
@@ -126,7 +126,7 @@ export function AskMatchPanel({
 
         {!isAvailable && (
           <p className="text-xs text-[var(--text-muted)]">
-            Ask AI is disabled until <code className="text-[11px]">POST /api/matches/{'{id}'}/ask</code> is implemented. No fabricated AI answers are generated on the frontend.
+            Ask AI is coming soon.
           </p>
         )}
 
@@ -153,8 +153,7 @@ export function AskMatchPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-semibold text-[var(--accent-text)]">{answer.question}</p>
             <Badge variant="emerald">
-              {answer.source === 'FALLBACK' ? 'Fallback' : 'Grounded'}
-              {answer.asOfSeq !== null ? ` · Seq #${answer.asOfSeq}` : ''}
+              {answer.source === 'FALLBACK' ? 'Match facts' : 'Grounded'}
             </Badge>
           </div>
           <p className="text-sm leading-relaxed text-[var(--text)]">{answer.answer}</p>

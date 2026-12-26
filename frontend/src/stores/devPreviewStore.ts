@@ -1,20 +1,22 @@
 import { create } from 'zustand'
 import type { AskAnswer } from '../types/ask'
 import type { ChatMessageItem } from '../types/chat'
-import type { LeaderboardEntry } from '../types/leaderboard'
+import type { ApiLeaderboardEntry } from '../types/leaderboard'
 import type { ApiScorecardResponse } from '../types/match'
-import type { OverPrediction, PredictionBucket } from '../types/prediction'
+import type { MyPredictionsResponse, PredictionBucket } from '../types/prediction'
+
+/**
+ * Dev fixture preview stays hidden even in normal `npm run dev` unless
+ * explicitly opted in via `VITE_ENABLE_DEV_PREVIEW=true`.
+ */
+export const isDevPreviewAllowed =
+  import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_PREVIEW === 'true'
 
 export interface DevPreviewData {
   scorecard: ApiScorecardResponse
-  leaderboard: LeaderboardEntry[]
+  leaderboard: ApiLeaderboardEntry[]
   chatMessages: ChatMessageItem[]
-  prediction: {
-    inningsNumber: 1 | 2
-    overNumber: number
-    existing: OverPrediction | null
-    sampleHistory: OverPrediction[]
-  }
+  predictions: MyPredictionsResponse
   sampleAsk: AskAnswer
 }
 
@@ -27,17 +29,13 @@ interface DevPreviewState {
   selectPreviewBucket: (bucket: PredictionBucket) => void
 }
 
-/**
- * Explicitly opt-in development-only visual preview store.
- * Guarded by `import.meta.env.DEV` so fixture code is excluded from production builds.
- */
 export const useDevPreviewStore = create<DevPreviewState>((set) => ({
   enabled: false,
   loading: false,
   data: null,
 
   enablePreview: async () => {
-    if (!import.meta.env.DEV) return
+    if (!isDevPreviewAllowed) return
     set({ loading: true })
     const mod = await import('../dev/previewFixtures')
     set({
@@ -52,21 +50,27 @@ export const useDevPreviewStore = create<DevPreviewState>((set) => ({
   },
 
   selectPreviewBucket: (bucket) => {
-    if (!import.meta.env.DEV) return
+    if (!isDevPreviewAllowed) return
     set((state) => {
-      if (!state.data) return state
+      if (!state.data || state.data.predictions.eligibleOver === null) return state
+      const item = {
+        id: 999,
+        innings: state.data.predictions.innings ?? 2,
+        over: state.data.predictions.eligibleOver,
+        bucket,
+        actualRuns: null,
+        actualBucket: null,
+        pointsEarned: null,
+        status: 'PENDING' as const,
+      }
       return {
         data: {
           ...state.data,
-          prediction: {
-            ...state.data.prediction,
-            existing: {
-              inningsNumber: state.data.prediction.inningsNumber,
-              overNumber: state.data.prediction.overNumber,
-              bucket,
-              outcome: 'PENDING',
-              submittedAt: new Date().toISOString(),
-            },
+          predictions: {
+            ...state.data.predictions,
+            canPredict: false,
+            currentPrediction: item,
+            history: [item, ...state.data.predictions.history.filter((h) => h.id !== 999)],
           },
         },
       }

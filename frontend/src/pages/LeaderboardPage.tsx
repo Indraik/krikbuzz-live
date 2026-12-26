@@ -1,13 +1,24 @@
 import { Trophy } from 'lucide-react'
+import { DEFAULT_MATCH_ID } from '../api/match'
 import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { useDevPreviewStore } from '../stores/devPreviewStore'
+import { useAuthStore } from '../stores/authStore'
+import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
+import { useLeaderboardStore } from '../stores/leaderboardStore'
 
 export function LeaderboardPage() {
   useDocumentTitle('Leaderboard')
+  const user = useAuthStore((s) => s.user)
+
+  const lbData = useLeaderboardStore((s) => s.data)
+  const lbLoading = useLeaderboardStore((s) => s.loading)
+  const lbError = useLeaderboardStore((s) => s.error)
+  const lbUnavailable = useLeaderboardStore((s) => s.unavailable)
+  const loadLeaderboard = useLeaderboardStore((s) => s.loadLeaderboard)
+
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
-  const isPreview = import.meta.env.DEV && previewEnabled && previewData !== null
+  const isPreview = isDevPreviewAllowed && previewEnabled && previewData !== null
 
   return (
     <div className="space-y-5">
@@ -21,13 +32,21 @@ export function LeaderboardPage() {
               Leaderboard
             </h1>
             <p className="text-xs sm:text-sm text-[var(--text-muted)]">
-              Points are aggregated directly from settled predictions: 10 pts exact, 3 pts adjacent, 0 pts miss.
+              Standings aggregate settled predictions: +10 exact, +3 adjacent, +0 miss.
             </p>
           </div>
         </div>
       </header>
 
-      <LeaderboardPanel entries={isPreview ? previewData.leaderboard : []} />
+      <LeaderboardPanel
+        entries={isPreview ? previewData.leaderboard : lbData.entries}
+        currentUserId={isPreview ? 13 : user?.id ?? null}
+        loading={!isPreview && lbLoading}
+        error={!isPreview ? lbError : null}
+        unavailable={!isPreview && lbUnavailable}
+        source={isPreview ? 'none' : lbData.source}
+        onRetry={() => void loadLeaderboard(DEFAULT_MATCH_ID)}
+      />
     </div>
   )
 }

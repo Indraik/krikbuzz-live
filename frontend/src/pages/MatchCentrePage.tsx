@@ -1,5 +1,6 @@
 import { Activity, ClipboardList, MessageCircle, Sparkles, Target } from 'lucide-react'
 import { useState } from 'react'
+import { DEFAULT_MATCH_ID } from '../api/match'
 import { AskMatchPanel } from '../features/ask/AskMatchPanel'
 import { FanChatPanel } from '../features/chat/FanChatPanel'
 import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
@@ -10,8 +11,10 @@ import { ScorecardTable } from '../features/match/ScorecardTable'
 import { PredictionPanel } from '../features/predictions/PredictionPanel'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useAuthStore } from '../stores/authStore'
-import { useDevPreviewStore } from '../stores/devPreviewStore'
+import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
+import { useLeaderboardStore } from '../stores/leaderboardStore'
 import { useMatchStore } from '../stores/matchStore'
+import { usePredictionStore } from '../stores/predictionStore'
 
 type MobileTab = 'live' | 'scorecard' | 'predictions' | 'chat' | 'ask'
 
@@ -28,6 +31,7 @@ export function MatchCentrePage() {
   const [activeTab, setActiveTab] = useState<MobileTab>('live')
 
   const authStatus = useAuthStore((s) => s.status)
+  const user = useAuthStore((s) => s.user)
   const isAuthenticated = authStatus === 'authenticated'
 
   const sync = useMatchStore((s) => s.sync)
@@ -38,18 +42,70 @@ export function MatchCentrePage() {
   const flashKey = useMatchStore((s) => s.flashKey)
   const liveAnnouncement = useMatchStore((s) => s.liveAnnouncement)
 
+  const predData = usePredictionStore((s) => s.data)
+  const predLoading = usePredictionStore((s) => s.loading)
+  const predSubmitting = usePredictionStore((s) => s.submitting)
+  const predUnavailable = usePredictionStore((s) => s.unavailable)
+  const predError = usePredictionStore((s) => s.error)
+  const predConflict = usePredictionStore((s) => s.conflictMessage)
+  const loadMyPredictions = usePredictionStore((s) => s.loadMyPredictions)
+  const submitPred = usePredictionStore((s) => s.submit)
+
+  const lbData = useLeaderboardStore((s) => s.data)
+  const lbLoading = useLeaderboardStore((s) => s.loading)
+  const lbError = useLeaderboardStore((s) => s.error)
+  const lbUnavailable = useLeaderboardStore((s) => s.unavailable)
+  const loadLeaderboard = useLeaderboardStore((s) => s.loadLeaderboard)
+
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
   const selectPreviewBucket = useDevPreviewStore((s) => s.selectPreviewBucket)
 
-  const isPreview = import.meta.env.DEV && previewEnabled && previewData !== null
+  const isPreview = isDevPreviewAllowed && previewEnabled && previewData !== null
   const scorecard = isPreview ? previewData.scorecard : sync.scorecard
   const match = isPreview ? previewData.scorecard.match : sync.match
   const recentBalls = isPreview ? previewData.scorecard.lastSix : sync.recentBalls
   const feedBalls = isPreview ? previewData.scorecard.lastSix : sync.feedBalls
-  const leaderboard = isPreview ? previewData.leaderboard : []
+  const leaderboard = isPreview ? previewData.leaderboard : lbData.entries
   const chatMessages = isPreview ? previewData.chatMessages : []
-  const predictionInfo = isPreview ? previewData.prediction : null
+  const predictionData = isPreview ? previewData.predictions : predData
+
+  const predictionElement = (compact: boolean) => (
+    <PredictionPanel
+      data={predictionData}
+      isAuthenticated={isPreview ? true : isAuthenticated}
+      loading={!isPreview && predLoading}
+      submitting={!isPreview && predSubmitting}
+      unavailable={!isPreview && predUnavailable}
+      error={!isPreview ? predError : null}
+      conflictMessage={!isPreview ? predConflict : null}
+      isPreview={isPreview}
+      compact={compact}
+      onRetry={() => void loadMyPredictions(DEFAULT_MATCH_ID)}
+      onSubmit={
+        isPreview
+          ? (_innings, _over, bucket) => {
+              selectPreviewBucket(bucket)
+              return true
+            }
+          : (innings, over, bucket) => submitPred(DEFAULT_MATCH_ID, innings, over, bucket)
+      }
+    />
+  )
+
+  const leaderboardElement = (
+    <LeaderboardPanel
+      entries={leaderboard}
+      currentUserId={isPreview ? 13 : user?.id ?? null}
+      loading={!isPreview && lbLoading}
+      error={!isPreview ? lbError : null}
+      unavailable={!isPreview && lbUnavailable}
+      source={isPreview ? 'none' : lbData.source}
+      onRetry={() => void loadLeaderboard(DEFAULT_MATCH_ID)}
+      compact
+      limit={5}
+    />
+  )
 
   return (
     <div className="space-y-4 lg:space-y-5">
@@ -123,16 +179,8 @@ export function MatchCentrePage() {
                 aria-labelledby="tab-predictions"
                 className="space-y-4"
               >
-                <PredictionPanel
-                  inningsNumber={predictionInfo?.inningsNumber ?? null}
-                  overNumber={predictionInfo?.overNumber ?? null}
-                  existingPrediction={predictionInfo?.existing ?? null}
-                  isAuthenticated={isPreview ? true : isAuthenticated}
-                  isAvailable={isPreview}
-                  isPreview={isPreview}
-                  onSubmit={isPreview ? (bucket) => selectPreviewBucket(bucket) : undefined}
-                />
-                <LeaderboardPanel entries={leaderboard} compact limit={5} />
+                {predictionElement(false)}
+                {leaderboardElement}
               </div>
             )}
             {activeTab === 'chat' && (
@@ -167,17 +215,8 @@ export function MatchCentrePage() {
           aria-label="Predictions, standings, chat and AI"
           className="hidden lg:flex lg:col-span-4 flex-col gap-4 min-w-0"
         >
-          <PredictionPanel
-            inningsNumber={predictionInfo?.inningsNumber ?? null}
-            overNumber={predictionInfo?.overNumber ?? null}
-            existingPrediction={predictionInfo?.existing ?? null}
-            isAuthenticated={isPreview ? true : isAuthenticated}
-            isAvailable={isPreview}
-            isPreview={isPreview}
-            onSubmit={isPreview ? (bucket) => selectPreviewBucket(bucket) : undefined}
-            compact
-          />
-          <LeaderboardPanel entries={leaderboard} compact limit={5} />
+          {predictionElement(true)}
+          {leaderboardElement}
           <FanChatPanel
             messages={chatMessages}
             isAuthenticated={isAuthenticated}

@@ -1,15 +1,14 @@
 import { Eye, X } from 'lucide-react'
-import { useDevPreviewStore } from '../stores/devPreviewStore'
+import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
 
 /**
- * Only renders during local development (`import.meta.env.DEV`) when a developer
- * explicitly opts into visual preview fixtures.
+ * Only renders when explicitly enabled in development (`VITE_ENABLE_DEV_PREVIEW=true`).
  */
 export function PreviewBanner() {
   const enabled = useDevPreviewStore((s) => s.enabled)
   const disablePreview = useDevPreviewStore((s) => s.disablePreview)
 
-  if (!import.meta.env.DEV || !enabled) {
+  if (!isDevPreviewAllowed || !enabled) {
     return null
   }
 
@@ -23,8 +22,7 @@ export function PreviewBanner() {
         <div className="flex items-center gap-2 font-medium">
           <Eye size={14} className="shrink-0" aria-hidden />
           <span>
-            <strong className="font-bold">Development Preview Data:</strong>{' '}
-            Showing illustrative fixture data for UI review only. Not a live backend feed.
+            <strong className="font-bold">Preview Mode:</strong> Showing sample UI data only.
           </span>
         </div>
         <button

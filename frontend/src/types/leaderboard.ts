@@ -1,9 +1,21 @@
-export interface LeaderboardEntry {
+export interface ApiLeaderboardEntry {
   rank: number
   userId: number
-  userName: string
+  name: string
   points: number
-  predictionsCount: number
-  correctCount: number
-  isCurrentUser?: boolean
+  correctPredictions: number
+  totalPredictions: number
+}
+
+export interface ApiLeaderboardResponse {
+  matchId: string
+  sessionId: number | null
+  leaderboard: ApiLeaderboardEntry[]
+}
+
+export interface ApiLeaderboardWsEvent {
+  type: 'leaderboard'
+  matchId: string
+  sessionId: number | null
+  leaderboard: ApiLeaderboardEntry[]
 }

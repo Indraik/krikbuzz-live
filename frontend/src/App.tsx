@@ -12,11 +12,15 @@ import { ScorecardPage } from './pages/ScorecardPage'
 import { SignupPage } from './pages/SignupPage'
 import { useAuthStore } from './stores/authStore'
 import { useHealthStore, useMatchStore } from './stores/matchStore'
+import { usePredictionStore } from './stores/predictionStore'
 
 function AppBootstrap() {
   const restoreSession = useAuthStore((s) => s.restoreSession)
+  const authStatus = useAuthStore((s) => s.status)
   const checkBackendHealth = useHealthStore((s) => s.checkBackendHealth)
   const acquireSubscription = useMatchStore((s) => s.acquireSubscription)
+  const loadMyPredictions = usePredictionStore((s) => s.loadMyPredictions)
+  const resetPredictions = usePredictionStore((s) => s.reset)
 
   useEffect(() => {
     void restoreSession()
@@ -32,6 +36,15 @@ function AppBootstrap() {
   useEffect(() => {
     return acquireSubscription(DEFAULT_MATCH_ID)
   }, [acquireSubscription])
+
+  // Sync personal prediction state cleanly with authentication transitions.
+  useEffect(() => {
+    if (authStatus === 'authenticated') {
+      void loadMyPredictions(DEFAULT_MATCH_ID)
+    } else if (authStatus === 'unauthenticated') {
+      resetPredictions()
+    }
+  }, [authStatus, loadMyPredictions, resetPredictions])
 
   return null
 }

@@ -1,12 +1,64 @@
 import { MATCH_API_ENDPOINTS } from '../api/match'
+import { isApiLeaderboardWsEvent } from '../features/leaderboard/mappers'
 import { isApiBallEvent } from '../features/match/mappers'
 import type { SocketConnectionStatus, SyncTransport } from '../types/common'
+import type { ApiLeaderboardWsEvent } from '../types/leaderboard'
 import type { ApiBallEvent } from '../types/match'
+
+export interface MatchWsMessageHandlers {
+  onBall: (ball: ApiBallEvent) => void
+  onLeaderboard?: (event: ApiLeaderboardWsEvent) => void
+}
+
+export type WsDispatchResult = 'ball' | 'leaderboard' | 'ignored'
+
+/**
+ * Pure dispatcher that routes incoming WebSocket JSON frames by `type`.
+ * Only valid `ball` frames invoke `onBall` (and thus touch the sequence cursor).
+ * `leaderboard` frames and unknown/malformed non-ball frames never break ball sync.
+ */
+export function dispatchMatchWsMessage(
+  rawData: string,
+  handlers: MatchWsMessageHandlers,
+): WsDispatchResult {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawData)
+  } catch {
+    return 'ignored'
+  }
+
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return 'ignored'
+  }
+
+  const msgType = (parsed as { type?: unknown }).type
+
+  if (msgType === 'ball') {
+    if (isApiBallEvent(parsed)) {
+      handlers.onBall(parsed)
+      return 'ball'
+    }
+    return 'ignored'
+  }
+
+  if (msgType === 'leaderboard') {
+    if (isApiLeaderboardWsEvent(parsed)) {
+      handlers.onLeaderboard?.(parsed)
+      return 'leaderboard'
+    }
+    return 'ignored'
+  }
+
+  return 'ignored'
+}
 
 export interface MatchWebSocketCallbacks {
   getCursor: () => number
   onStatusChange: (status: SocketConnectionStatus, transport: SyncTransport, message?: string) => void
   onBall: (ball: ApiBallEvent) => void
+  onLeaderboard: (event: ApiLeaderboardWsEvent) => void
+  onReconnectOpen: () => void
   onFallbackPoll: () => Promise<void>
 }
 
@@ -45,12 +97,8 @@ export function computeBackoffDelay(
 }
 
 /**
- * Reusable native browser WebSocket manager for a single match subscription.
- * - Uses native `WebSocket` only (no STOMP, no Socket.IO).
- * - Guarantees one active socket per manager instance.
- * - Uses generation tokens so stale sockets cannot mutate state or trigger reconnect storms.
- * - Falls back to bounded REST recovery polling when WebSocket cannot connect, honestly
- *   reporting transport='polling' and stopping polling immediately once WS reconnects.
+ * Single native browser WebSocket manager for one match subscription.
+ * Supports `ball` and `leaderboard` events on the same socket.
  */
 export class MatchWebSocketManager {
   private readonly matchId: string
@@ -62,6 +110,7 @@ export class MatchWebSocketManager {
   private socket: WebSocket | null = null
   private generation = 0
   private active = false
+  private hasOpenedOnce = false
   private reconnectAttempt = 0
   private reconnectTimer: number | null = null
   private pollTimer: number | null = null
@@ -123,8 +172,8 @@ export class MatchWebSocketManager {
       isRetry ? 'RECONNECTING' : 'CONNECTING',
       this.pollTimer !== null ? 'polling' : 'websocket',
       isRetry
-        ? `Reconnecting live stream from seq #${cursor}…`
-        : 'Connecting to live stream…',
+        ? 'Reconnecting live updates…'
+        : 'Connecting to live updates…',
     )
 
     let ws: WebSocket
@@ -142,37 +191,35 @@ export class MatchWebSocketManager {
         ws.close()
         return
       }
+      const isReconnect = this.hasOpenedOnce || isRetry
+      this.hasOpenedOnce = true
       this.reconnectAttempt = 0
       // Real native WebSocket restored: stop any fallback REST polling immediately.
       this.stopFallbackPolling()
-      this.callbacks.onStatusChange('LIVE', 'websocket', 'Live WebSocket connected')
+      this.callbacks.onStatusChange('LIVE', 'websocket', 'Live updates connected')
+      if (isReconnect) {
+        this.callbacks.onReconnectOpen()
+      }
     }
 
     ws.onmessage = (event: MessageEvent<unknown>) => {
       if (!this.active || currentGen !== this.generation) return
       if (typeof event.data !== 'string') return
 
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(event.data)
-      } catch {
-        return
-      }
-
-      if (isApiBallEvent(parsed)) {
-        this.callbacks.onBall(parsed)
-      }
+      dispatchMatchWsMessage(event.data, {
+        onBall: this.callbacks.onBall,
+        onLeaderboard: this.callbacks.onLeaderboard,
+      })
     }
 
     ws.onerror = () => {
-      // Browser fires `close` immediately after `error`; handle retry in `onclose`.
       if (!this.active || currentGen !== this.generation) return
     }
 
     ws.onclose = () => {
       if (!this.active || currentGen !== this.generation) return
       this.socket = null
-      this.handleFailure(currentGen, 'Live WebSocket disconnected.')
+      this.handleFailure(currentGen, 'Live updates disconnected.')
     }
   }
 
@@ -192,13 +239,12 @@ export class MatchWebSocketManager {
     )
     this.reconnectAttempt += 1
 
-    // Start bounded REST recovery polling while WS is unavailable (honestly labelled polling).
     this.startFallbackPolling()
 
     this.callbacks.onStatusChange(
       'RECONNECTING',
       'polling',
-      `${reason} Using REST recovery polling while retrying WebSocket.`,
+      `${reason} Reconnecting…`,
     )
 
     this.clearReconnectTimer()
@@ -219,13 +265,12 @@ export class MatchWebSocketManager {
       try {
         await this.callbacks.onFallbackPoll()
       } catch {
-        // Polling failure is handled by the store without breaking the retry schedule.
+        // Polling failure is handled cleanly without disrupting retry schedule.
       } finally {
         this.pollInFlight = false
       }
     }
 
-    // Schedule bounded periodic REST polling without overlapping requests.
     this.pollTimer = window.setInterval(() => {
       void tick()
     }, this.pollIntervalMs)

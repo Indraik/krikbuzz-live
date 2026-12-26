@@ -33,11 +33,11 @@ export function ConnectionBadge({
   const label = (() => {
     switch (connectionStatus) {
       case 'LIVE':
-        return transport === 'websocket' ? 'LIVE' : 'LIVE · Synced'
+        return 'LIVE'
       case 'CONNECTING':
         return 'CONNECTING'
       case 'RECONNECTING':
-        return transport === 'polling' ? 'RECONNECTING · POLLING' : 'RECONNECTING'
+        return transport === 'polling' ? 'RECONNECTING' : 'RECONNECTING'
       case 'OFFLINE':
         return 'OFFLINE'
       case 'ERROR':
@@ -73,18 +73,23 @@ export function ConnectionBadge({
     }
   })()
 
-  const showTimestamp =
-    showLastUpdated &&
-    lastUpdatedAt &&
-    (connectionStatus === 'OFFLINE' ||
-      connectionStatus === 'RECONNECTING' ||
-      connectionStatus === 'ERROR')
+  const isDisconnectedOrError =
+    connectionStatus === 'OFFLINE' ||
+    connectionStatus === 'ERROR' ||
+    connectionStatus === 'RECONNECTING'
+
+  const showTimestamp = showLastUpdated && lastUpdatedAt && isDisconnectedOrError
+  const tooltip =
+    connectionStatus === 'RECONNECTING' && transport === 'polling'
+      ? 'Reconnecting live updates (checking periodically in the meantime)'
+      : undefined
 
   return (
     <div className="inline-flex items-center gap-2 flex-wrap">
       <span
         role="status"
         aria-live="polite"
+        title={tooltip}
         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide whitespace-nowrap ${toneClass}`}
       >
         <Icon
@@ -105,7 +110,7 @@ export function ConnectionBadge({
         </span>
       )}
 
-      {showRetry && connectionStatus !== 'CONNECTING' && (
+      {showRetry && isDisconnectedOrError && (
         <button
           type="button"
           onClick={() => void retry()}

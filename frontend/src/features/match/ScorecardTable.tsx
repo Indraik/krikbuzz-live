@@ -69,7 +69,13 @@ export function ScorecardTable({ inningsCards, striker = null, bowler = null }: 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/70 px-4 py-2.5 text-xs tabular-nums">
               <span>
                 <span className="text-[var(--text-subtle)]">Status:</span>{' '}
-                <strong className="text-[var(--text)]">{currentInnings.status}</strong>
+                <strong className="text-[var(--text)]">
+                  {currentInnings.status === 'RUNNING'
+                    ? 'In progress'
+                    : currentInnings.status === 'COMPLETED'
+                      ? 'Completed'
+                      : 'Abandoned'}
+                </strong>
               </span>
               <span>
                 <span className="text-[var(--text-subtle)]">CRR:</span>{' '}

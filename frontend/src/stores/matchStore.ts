@@ -22,6 +22,9 @@ import type {
   ApiMatchSummary,
   DeliveryFlashKind,
 } from '../types/match'
+import { useAuthStore } from './authStore'
+import { useLeaderboardStore } from './leaderboardStore'
+import { usePredictionStore } from './predictionStore'
 
 interface HealthState {
   healthStatus: HealthStatus
@@ -71,7 +74,9 @@ interface MatchLiveState {
   loadMatches: () => Promise<void>
 }
 
-const SCORECARD_COALESCE_MS = 1200
+// Fast coalesce keeps player stats closely synced with live team score while merging bursts.
+const SCORECARD_COALESCE_MS = 100
+const PREDICTION_COALESCE_MS = 400
 const FLASH_DURATION_MS = 1100
 const STRICT_MODE_TEARDOWN_MS = 150
 
@@ -80,15 +85,21 @@ let activeMatchId: string | null = null
 let subscriberCount = 0
 let teardownTimer: number | null = null
 let refreshTimer: number | null = null
+let predictionRefreshTimer: number | null = null
 let flashTimer: number | null = null
 let replayInFlight = false
 let refreshInFlight = false
+let refreshQueued = false
 let snapshotRequestId = 0
 
 function clearTimers() {
   if (refreshTimer !== null) {
     window.clearTimeout(refreshTimer)
     refreshTimer = null
+  }
+  if (predictionRefreshTimer !== null) {
+    window.clearTimeout(predictionRefreshTimer)
+    predictionRefreshTimer = null
   }
   if (flashTimer !== null) {
     window.clearTimeout(flashTimer)
@@ -103,6 +114,7 @@ function stopSocketAndTimers() {
     wsManager = null
   }
   activeMatchId = null
+  refreshQueued = false
 }
 
 export const useMatchStore = create<MatchLiveState>((set, get) => {
@@ -118,9 +130,23 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     }, FLASH_DURATION_MS)
   }
 
+  const schedulePredictionRefresh = (matchId: string) => {
+    if (useAuthStore.getState().status !== 'authenticated') return
+    if (predictionRefreshTimer !== null) return
+    predictionRefreshTimer = window.setTimeout(() => {
+      predictionRefreshTimer = null
+      void usePredictionStore.getState().loadMyPredictions(matchId)
+    }, PREDICTION_COALESCE_MS)
+  }
+
   const refreshScorecardNow = async (matchId: string) => {
-    if (refreshInFlight) return
+    // Queue a trailing refresh instead of dropping updates when a fetch is already in flight.
+    if (refreshInFlight) {
+      refreshQueued = true
+      return
+    }
     refreshInFlight = true
+    refreshQueued = false
     set({ refreshing: true })
     try {
       const scorecard = await fetchMatchScorecard(matchId)
@@ -134,6 +160,10 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     } finally {
       refreshInFlight = false
       set({ refreshing: false })
+      if (refreshQueued && activeMatchId === matchId) {
+        refreshQueued = false
+        void refreshScorecardNow(matchId)
+      }
     }
   }
 
@@ -153,35 +183,64 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     }, SCORECARD_COALESCE_MS)
   }
 
+  const handleTransitionSideEffects = (
+    matchId: string,
+    prevOver: number | null,
+    nextBall: ApiBallEvent,
+    sessionChanged: boolean,
+    inningsChanged: boolean,
+  ) => {
+    if (sessionChanged) {
+      useLeaderboardStore.getState().resetForSession(matchId, nextBall.sessionId)
+      void useLeaderboardStore.getState().loadLeaderboard(matchId)
+      schedulePredictionRefresh(matchId)
+      return
+    }
+    const overChanged = prevOver !== null && prevOver !== nextBall.over
+    if (inningsChanged || overChanged) {
+      schedulePredictionRefresh(matchId)
+    }
+  }
+
   const triggerGapReplay = async (matchId: string, since: number) => {
     if (replayInFlight) return
     replayInFlight = true
     try {
       const balls = await fetchBallsSince(matchId, since)
       if (activeMatchId !== matchId) return
+      const prevFeed = get().sync.feedBalls
+      const prevOver = prevFeed.length > 0 ? prevFeed[0].over : null
+
       const result = applyReplayBatch(get().sync, balls)
       set({ sync: result.state })
-      if (result.appliedCount > 0) {
-        if (result.lastAppliedBall) {
-          set({ liveAnnouncement: mapAnnouncementText(result.lastAppliedBall) })
-          triggerFlash(result.flash)
-        }
+      if (result.appliedCount > 0 && result.lastAppliedBall) {
+        set({ liveAnnouncement: mapAnnouncementText(result.lastAppliedBall) })
+        triggerFlash(result.flash)
         scheduleScorecardRefresh(matchId, result.needsScorecardRefresh)
+        handleTransitionSideEffects(
+          matchId,
+          prevOver,
+          result.lastAppliedBall,
+          result.state.sessionChanged,
+          result.state.inningsChanged,
+        )
       }
       if (result.needsReplay && result.missingSince !== null && result.missingSince > since) {
-        // Still behind after partial page: continue sequentially on next tick.
         window.setTimeout(() => {
           void triggerGapReplay(matchId, result.missingSince!)
         }, 300)
       }
     } catch {
-      // Leave cursor untouched so the next reconnect/poll retries safely.
+      // Leave cursor untouched so next reconnect/poll retries safely.
     } finally {
       replayInFlight = false
     }
   }
 
   const handleIncomingBall = (matchId: string, ball: ApiBallEvent) => {
+    const prevFeed = get().sync.feedBalls
+    const prevOver = prevFeed.length > 0 ? prevFeed[0].over : null
+
     const result = applyBallEvent(get().sync, ball)
     if (result.outcome === 'duplicate' || result.outcome === 'wrong_match') {
       return
@@ -197,7 +256,15 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     if (result.appliedCount > 0 && result.lastAppliedBall) {
       set({ liveAnnouncement: mapAnnouncementText(result.lastAppliedBall) })
       triggerFlash(result.flash)
+      // Refresh scorecard promptly so individual batter/bowler figures stay aligned with team score.
       scheduleScorecardRefresh(matchId, result.needsScorecardRefresh)
+      handleTransitionSideEffects(
+        matchId,
+        prevOver,
+        result.lastAppliedBall,
+        result.state.sessionChanged,
+        result.state.inningsChanged,
+      )
     }
   }
 
@@ -211,15 +278,23 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     if (activeMatchId !== matchId) return
 
     if (balls.length > 0) {
+      const prevFeed = get().sync.feedBalls
+      const prevOver = prevFeed.length > 0 ? prevFeed[0].over : null
       const result = applyReplayBatch(get().sync, balls)
       set({ sync: result.state })
       if (result.appliedCount > 0 && result.lastAppliedBall) {
         set({ liveAnnouncement: mapAnnouncementText(result.lastAppliedBall) })
         triggerFlash(result.flash)
         scheduleScorecardRefresh(matchId, result.needsScorecardRefresh)
+        handleTransitionSideEffects(
+          matchId,
+          prevOver,
+          result.lastAppliedBall,
+          result.state.sessionChanged,
+          result.state.inningsChanged,
+        )
       }
     } else {
-      // Periodically keep scorecard metadata (status/result/participants) consistent during polling.
       await refreshScorecardNow(matchId)
     }
   }
@@ -243,6 +318,16 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
           })
         },
         onBall: (ball) => handleIncomingBall(matchId, ball),
+        onLeaderboard: (event) => {
+          const applied = useLeaderboardStore.getState().handleWsEvent(event, matchId)
+          if (applied) {
+            schedulePredictionRefresh(matchId)
+          }
+        },
+        onReconnectOpen: () => {
+          void useLeaderboardStore.getState().loadLeaderboard(matchId)
+          schedulePredictionRefresh(matchId)
+        },
         onFallbackPoll: () => handleFallbackPoll(matchId),
       },
     })
@@ -261,22 +346,27 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
         error: null,
         connectionStatus: 'CONNECTING',
         connectionTransport: 'none',
-        connectionMessage: 'Loading match snapshot…',
+        connectionMessage: 'Loading match…',
       })
     } else if (!get().sync.hasSnapshot) {
       set({
         initialLoading: true,
         error: null,
         connectionStatus: 'CONNECTING',
-        connectionMessage: 'Loading match snapshot…',
+        connectionMessage: 'Loading match…',
       })
+    }
+
+    void useLeaderboardStore.getState().loadLeaderboard(matchId)
+    if (useAuthStore.getState().status === 'authenticated') {
+      void usePredictionStore.getState().loadMyPredictions(matchId)
     }
 
     try {
       const scorecard = await fetchMatchScorecard(matchId)
       if (reqId !== snapshotRequestId) return
       if (!isApiScorecardResponse(scorecard)) {
-        throw new Error('Unexpected scorecard response format from server.')
+        throw new Error('Unable to read match data.')
       }
 
       const applied = applyScorecardSnapshot(get().sync, scorecard)
@@ -291,7 +381,7 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
       }
     } catch (err) {
       if (reqId !== snapshotRequestId) return
-      const normalized = normalizeApiError(err, 'Unable to load match data.')
+      const normalized = normalizeApiError(err, 'Unable to load match data right now.')
       const isOffline = !navigator.onLine || normalized.isNetworkError
       set({
         initialLoading: false,
@@ -333,7 +423,6 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
       return () => {
         subscriberCount = Math.max(0, subscriberCount - 1)
         if (subscriberCount === 0) {
-          // Small delay prevents socket churn during React StrictMode double mount.
           teardownTimer = window.setTimeout(() => {
             teardownTimer = null
             if (subscriberCount === 0) {
@@ -345,6 +434,10 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     },
 
     retry: async (matchId = DEFAULT_MATCH_ID) => {
+      void useLeaderboardStore.getState().loadLeaderboard(matchId)
+      if (useAuthStore.getState().status === 'authenticated') {
+        void usePredictionStore.getState().loadMyPredictions(matchId)
+      }
       if (wsManager && activeMatchId === matchId && get().sync.hasSnapshot) {
         wsManager.reconnectNow()
         await refreshScorecardNow(matchId)

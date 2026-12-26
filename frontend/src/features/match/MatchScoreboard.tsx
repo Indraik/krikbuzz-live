@@ -1,7 +1,6 @@
-import { AlertTriangle, Eye, RefreshCw, Zap } from 'lucide-react'
+import { AlertTriangle, RefreshCw, Zap } from 'lucide-react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import { useDevPreviewStore } from '../../stores/devPreviewStore'
 import type {
   ApiBallEvent,
   ApiMatchSummary,
@@ -88,9 +87,6 @@ export function MatchScoreboard({
   liveAnnouncement = '',
   isPreview = false,
 }: MatchScoreboardProps) {
-  const enablePreview = useDevPreviewStore((s) => s.enablePreview)
-  const previewLoading = useDevPreviewStore((s) => s.loading)
-
   const currentCard =
     scorecard && match && match.innings > 0
       ? scorecard.innings.find((card) => card.innings === match.innings) ?? null
@@ -144,39 +140,22 @@ export function MatchScoreboard({
       {loading && !match ? (
         <ScoreboardSkeleton />
       ) : error && !match ? (
-        <div className="space-y-4">
-          <div
-            role="alert"
-            className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-soft)] p-4 text-sm text-[var(--danger)]"
-          >
-            <div className="flex items-start gap-2.5 min-w-0">
-              <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
-              <div className="space-y-0.5">
-                <p className="font-semibold">Unable to load live match data</p>
-                <p className="text-xs opacity-90">{error}</p>
-              </div>
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-soft)] p-4 text-sm text-[var(--danger)]"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
+            <div className="space-y-0.5">
+              <p className="font-semibold">Unable to load live match data</p>
+              <p className="text-xs opacity-90">{error}</p>
             </div>
-            {onRetry && (
-              <Button variant="secondary" size="sm" onClick={onRetry}>
-                <RefreshCw size={14} aria-hidden />
-                Retry
-              </Button>
-            )}
           </div>
-
-          {import.meta.env.DEV && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/60 px-4 py-3 text-xs text-[var(--text-muted)]">
-              <span>No fake scores are shown when the backend is unavailable.</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={previewLoading}
-                onClick={() => void enablePreview()}
-              >
-                <Eye size={14} aria-hidden />
-                {previewLoading ? 'Loading…' : 'Preview UI (dev only)'}
-              </Button>
-            </div>
+          {onRetry && (
+            <Button variant="secondary" size="sm" onClick={onRetry}>
+              <RefreshCw size={14} aria-hidden />
+              Retry
+            </Button>
           )}
         </div>
       ) : !match ? null : (

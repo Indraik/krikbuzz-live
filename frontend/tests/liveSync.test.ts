@@ -244,6 +244,20 @@ describe('Live ball synchronization reducer', () => {
     assert.equal(stale.state.match?.runs, 45)
   })
 
+  it('applies same-sequence scorecard catch-up to refresh batter and bowler stats', () => {
+    const s1 = applyScorecardSnapshot(createInitialSyncState('demo'), makeSnapshot(10)).state
+    const s2 = applyBallEvent(s1, makeBall({ seq: 11, totalRuns: 45, overs: '1.5' })).state
+    const catchupSnap = makeSnapshot(11, 1, {
+      match: { ...makeSnapshot(11).match, runs: 45, overs: '1.5' },
+      striker: { id: 2, name: 'Yashasvi Jaiswal' },
+      nonStriker: { id: 1, name: 'Rohit Sharma' },
+    })
+    const res = applyScorecardSnapshot(s2, catchupSnap)
+    assert.equal(res.applied, true)
+    assert.equal(res.state.lastSeq, 11)
+    assert.equal(res.state.scorecard?.striker?.name, 'Yashasvi Jaiswal')
+  })
+
   it('drains buffered contiguous WS events when a newer snapshot arrives', () => {
     const s1 = applyScorecardSnapshot(createInitialSyncState('demo'), makeSnapshot(10)).state
     const gapped = applyBallEvent(s1, makeBall({ seq: 12, totalRuns: 52, overs: '2.0' })).state

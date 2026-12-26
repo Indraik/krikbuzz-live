@@ -3,14 +3,14 @@ import { AskMatchPanel } from '../features/ask/AskMatchPanel'
 import { FanChatPanel } from '../features/chat/FanChatPanel'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useAuthStore } from '../stores/authStore'
-import { useDevPreviewStore } from '../stores/devPreviewStore'
+import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
 
 export function AskAiPage() {
   useDocumentTitle('Ask AI')
   const isAuthenticated = useAuthStore((s) => s.status === 'authenticated')
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
-  const isPreview = import.meta.env.DEV && previewEnabled && previewData !== null
+  const isPreview = isDevPreviewAllowed && previewEnabled && previewData !== null
 
   return (
     <div className="space-y-5">
@@ -24,7 +24,7 @@ export function AskAiPage() {
               Ask the Match
             </h1>
             <p className="text-xs sm:text-sm text-[var(--text-muted)]">
-              Ask factual questions grounded strictly in PostgreSQL match records. Score updates never wait on AI.
+              Ask factual questions grounded strictly in official match records.
             </p>
           </div>
         </div>

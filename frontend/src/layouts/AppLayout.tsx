@@ -20,7 +20,7 @@ import { ThemeToggle } from '../components/ThemeToggle'
 import { Modal } from '../components/ui/Modal'
 import { UserMenu } from '../features/auth/UserMenu'
 import { useAuthStore } from '../stores/authStore'
-import { useDevPreviewStore } from '../stores/devPreviewStore'
+import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
 
 const DESKTOP_NAV_ITEMS = [
   { to: '/', label: 'Live Match', icon: Activity, end: true },
@@ -87,7 +87,7 @@ export function AppLayout({ children }: AppLayoutProps) {
 
           <div className="flex items-center gap-2 shrink-0">
             <div className="hidden xl:flex items-center mr-1">
-              <ConnectionBadge isPreview={import.meta.env.DEV && previewEnabled} />
+              <ConnectionBadge isPreview={isDevPreviewAllowed && previewEnabled} />
             </div>
 
             <ThemeToggle />
@@ -154,7 +154,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             <span>Real-time cricket match centre · India AI Open</span>
           </div>
           <div className="flex items-center gap-3">
-            {import.meta.env.DEV && (
+            {isDevPreviewAllowed && (
               <button
                 type="button"
                 disabled={previewLoading}
@@ -162,10 +162,10 @@ export function AppLayout({ children }: AppLayoutProps) {
                 className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 text-xs font-medium text-[var(--text)] hover:border-[var(--border-strong)] cursor-pointer"
               >
                 <Eye size={13} aria-hidden />
-                {previewEnabled ? 'Disable dev preview' : 'Preview UI fixtures (dev only)'}
+                {previewEnabled ? 'Exit preview' : 'Preview mode'}
               </button>
             )}
-            <ConnectionBadge showRetry isPreview={import.meta.env.DEV && previewEnabled} />
+            <ConnectionBadge showRetry isPreview={isDevPreviewAllowed && previewEnabled} />
           </div>
         </div>
       </footer>
@@ -295,10 +295,10 @@ export function AppLayout({ children }: AppLayoutProps) {
               Status &amp; preferences
             </p>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <ConnectionBadge showRetry isPreview={import.meta.env.DEV && previewEnabled} />
+              <ConnectionBadge showRetry isPreview={isDevPreviewAllowed && previewEnabled} />
               <ThemeToggle showLabel />
             </div>
-            {import.meta.env.DEV && (
+            {isDevPreviewAllowed && (
               <button
                 type="button"
                 disabled={previewLoading}
@@ -313,7 +313,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                 className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[var(--warning-border)] bg-[var(--warning-soft)] text-xs font-semibold text-[var(--warning)] cursor-pointer"
               >
                 <Eye size={15} aria-hidden />
-                {previewEnabled ? 'Disable dev preview fixtures' : 'Load dev preview fixtures'}
+                {previewEnabled ? 'Exit preview mode' : 'Enter preview mode'}
               </button>
             )}
           </div>
