@@ -1,16 +1,23 @@
-import { MessageSquareText, Radio } from 'lucide-react'
+import { MessageSquareText, Radio, Sparkles } from 'lucide-react'
 import { Badge } from '../../components/ui/Badge'
 import { EmptyState } from '../../components/ui/EmptyState'
 import type { ApiBallEvent } from '../../types/match'
+import { isAiGeneratedSource, makeCommentaryKey } from '../ask/mappers'
 import { BallChip } from './BallChip'
+import type { BallCommentaryEntry } from './commentarySync'
 import { mapBallDescription } from './mappers'
 
 interface BallByBallFeedProps {
   balls: ApiBallEvent[]
+  commentaryByKey?: Record<string, BallCommentaryEntry>
   latestSeq?: number
 }
 
-export function BallByBallFeed({ balls, latestSeq }: BallByBallFeedProps) {
+export function BallByBallFeed({
+  balls,
+  commentaryByKey = {},
+  latestSeq,
+}: BallByBallFeedProps) {
   const ordered = [...balls].sort((a, b) => b.seq - a.seq)
 
   return (
@@ -35,6 +42,11 @@ export function BallByBallFeed({ balls, latestSeq }: BallByBallFeedProps) {
         <ol className="divide-y divide-[var(--border)]">
           {ordered.map((ball) => {
             const isNewest = latestSeq === ball.seq
+            const attached = commentaryByKey[makeCommentaryKey(ball.sessionId, ball.seq)]
+            const displayText = attached ? attached.text : mapBallDescription(ball)
+            // Only show AI badge for actual AI-generated/cached commentary — never for FALLBACK.
+            const showAiTag = attached ? isAiGeneratedSource(attached.source) : false
+
             return (
               <li
                 key={ball.seq}
@@ -54,13 +66,22 @@ export function BallByBallFeed({ balls, latestSeq }: BallByBallFeedProps) {
                       Inn {ball.innings} · {ball.bowler.name} to {ball.striker.name}
                     </p>
                     <div className="flex items-center gap-2 tabular-nums">
+                      {showAiTag && (
+                        <span
+                          title="AI commentary"
+                          className="inline-flex items-center gap-1 rounded bg-[var(--accent-soft)] border border-[var(--accent-border)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-text)]"
+                        >
+                          <Sparkles size={9} aria-hidden />
+                          AI
+                        </span>
+                      )}
                       <span className="text-xs font-bold text-[var(--text)]">
                         {ball.totalRuns}/{ball.totalWickets}
                       </span>
                     </div>
                   </div>
                   <p className="text-sm leading-relaxed text-[var(--text)]">
-                    {mapBallDescription(ball)}
+                    {displayText}
                   </p>
                 </div>
               </li>

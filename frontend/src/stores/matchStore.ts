@@ -22,6 +22,8 @@ import type {
   ApiMatchSummary,
   DeliveryFlashKind,
 } from '../types/match'
+import { makeCommentaryKey } from '../features/ask/mappers'
+import { useAiStore } from './aiStore'
 import { useAuthStore } from './authStore'
 import { useChatStore } from './chatStore'
 import { useLeaderboardStore } from './leaderboardStore'
@@ -118,6 +120,13 @@ function stopSocketAndTimers() {
   refreshQueued = false
 }
 
+function collectKnownBallKeys(feedBalls: ApiBallEvent[], recentBalls: ApiBallEvent[]): Set<string> {
+  const keys = new Set<string>()
+  for (const b of feedBalls) keys.add(makeCommentaryKey(b.sessionId, b.seq))
+  for (const b of recentBalls) keys.add(makeCommentaryKey(b.sessionId, b.seq))
+  return keys
+}
+
 export const useMatchStore = create<MatchLiveState>((set, get) => {
   const triggerFlash = (flash: DeliveryFlashKind) => {
     if (!flash) return
@@ -191,6 +200,11 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     sessionChanged: boolean,
     inningsChanged: boolean,
   ) => {
+    const syncState = get().sync
+    const knownKeys = collectKnownBallKeys(syncState.feedBalls, syncState.recentBalls)
+    useAiStore.getState().syncSession(matchId, nextBall.sessionId)
+    useAiStore.getState().promotePending(knownKeys)
+
     if (sessionChanged) {
       useLeaderboardStore.getState().resetForSession(matchId, nextBall.sessionId)
       void useLeaderboardStore.getState().loadLeaderboard(matchId)
@@ -198,7 +212,10 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
       return
     }
     const overChanged = prevOver !== null && prevOver !== nextBall.over
-    if (inningsChanged || overChanged) {
+    if (inningsChanged) {
+      void useAiStore.getState().loadSummary(matchId, 1, nextBall.sessionId)
+      schedulePredictionRefresh(matchId)
+    } else if (overChanged) {
       schedulePredictionRefresh(matchId)
     }
   }
@@ -328,9 +345,20 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
         onChat: (event) => {
           useChatStore.getState().handleWsEvent(event, matchId)
         },
+        onCommentary: (event) => {
+          const syncState = get().sync
+          const knownKeys = collectKnownBallKeys(syncState.feedBalls, syncState.recentBalls)
+          useAiStore.getState().handleCommentaryWs(event, knownKeys, matchId)
+        },
+        onInningsSummary: (event) => {
+          useAiStore.getState().handleSummaryWs(event, matchId)
+        },
         onReconnectOpen: () => {
+          const syncState = get().sync
+          const knownKeys = collectKnownBallKeys(syncState.feedBalls, syncState.recentBalls)
           void useLeaderboardStore.getState().loadLeaderboard(matchId)
           void useChatStore.getState().loadHistory(matchId)
+          void useAiStore.getState().loadCommentary(matchId, knownKeys, syncState.lastSeq)
           schedulePredictionRefresh(matchId)
         },
         onFallbackPoll: () => handleFallbackPoll(matchId),
@@ -381,6 +409,17 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
         initialLoading: false,
         error: null,
       })
+
+      const knownKeys = collectKnownBallKeys(applied.state.feedBalls, applied.state.recentBalls)
+      useAiStore.getState().syncSession(matchId, scorecard.match.sessionId)
+      useAiStore.getState().promotePending(knownKeys)
+      void useAiStore.getState().loadCommentary(matchId, knownKeys, scorecard.lastSeq)
+      if (scorecard.match.innings >= 2 || scorecard.match.status === 'COMPLETED') {
+        void useAiStore.getState().loadSummary(matchId, 1, scorecard.match.sessionId)
+      }
+      if (scorecard.match.status === 'COMPLETED' && scorecard.match.innings >= 2) {
+        void useAiStore.getState().loadSummary(matchId, 2, scorecard.match.sessionId)
+      }
 
       if (subscriberCount > 0) {
         ensureWebSocketStarted(matchId)

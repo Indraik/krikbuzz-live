@@ -47,6 +47,13 @@ export function validateChatDraft(raw: string): { valid: boolean; trimmed: strin
   if (trimmed.length === 0) {
     return { valid: false, trimmed, error: 'Enter a message before sending.' }
   }
+  if (raw.includes('\n') || raw.includes('\r')) {
+    return {
+      valid: false,
+      trimmed,
+      error: 'Messages must be a single line.',
+    }
+  }
   if (raw.length > MAX_CHAT_LENGTH || trimmed.length > MAX_CHAT_LENGTH) {
     return {
       valid: false,

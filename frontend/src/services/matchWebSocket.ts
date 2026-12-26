@@ -1,7 +1,9 @@
 import { MATCH_API_ENDPOINTS } from '../api/match'
+import { isApiCommentaryEvent, isApiInningsSummaryWsEvent } from '../features/ask/mappers'
 import { isApiChatWsEvent } from '../features/chat/mappers'
 import { isApiLeaderboardWsEvent } from '../features/leaderboard/mappers'
 import { isApiBallEvent } from '../features/match/mappers'
+import type { ApiCommentaryEvent, ApiInningsSummaryWsEvent } from '../types/ask'
 import type { ApiChatWsEvent } from '../types/chat'
 import type { SocketConnectionStatus, SyncTransport } from '../types/common'
 import type { ApiLeaderboardWsEvent } from '../types/leaderboard'
@@ -11,14 +13,15 @@ export interface MatchWsMessageHandlers {
   onBall: (ball: ApiBallEvent) => void
   onLeaderboard?: (event: ApiLeaderboardWsEvent) => void
   onChat?: (event: ApiChatWsEvent) => void
+  onCommentary?: (event: ApiCommentaryEvent) => void
+  onInningsSummary?: (event: ApiInningsSummaryWsEvent) => void
 }
 
-export type WsDispatchResult = 'ball' | 'leaderboard' | 'chat' | 'ignored'
+export type WsDispatchResult = 'ball' | 'leaderboard' | 'chat' | 'commentary' | 'innings_summary' | 'ignored'
 
 /**
- * Pure dispatcher that routes incoming WebSocket JSON frames by `type`.
+ * Pure dispatcher routing all native WebSocket frames by `type`.
  * Only valid `ball` frames invoke `onBall` (and thus touch the sequence cursor).
- * `leaderboard`, `chat`, and unknown/malformed frames never break ball sync.
  */
 export function dispatchMatchWsMessage(
   rawData: string,
@@ -61,6 +64,22 @@ export function dispatchMatchWsMessage(
     return 'ignored'
   }
 
+  if (msgType === 'commentary') {
+    if (isApiCommentaryEvent(parsed)) {
+      handlers.onCommentary?.(parsed)
+      return 'commentary'
+    }
+    return 'ignored'
+  }
+
+  if (msgType === 'innings_summary') {
+    if (isApiInningsSummaryWsEvent(parsed)) {
+      handlers.onInningsSummary?.(parsed)
+      return 'innings_summary'
+    }
+    return 'ignored'
+  }
+
   return 'ignored'
 }
 
@@ -70,6 +89,8 @@ export interface MatchWebSocketCallbacks {
   onBall: (ball: ApiBallEvent) => void
   onLeaderboard: (event: ApiLeaderboardWsEvent) => void
   onChat: (event: ApiChatWsEvent) => void
+  onCommentary: (event: ApiCommentaryEvent) => void
+  onInningsSummary: (event: ApiInningsSummaryWsEvent) => void
   onReconnectOpen: () => void
   onFallbackPoll: () => Promise<void>
 }
@@ -110,7 +131,7 @@ export function computeBackoffDelay(
 
 /**
  * Single native browser WebSocket manager for one match subscription.
- * Supports `ball`, `leaderboard`, and `chat` events on the same socket.
+ * Supports `ball`, `leaderboard`, `chat`, `commentary`, and `innings_summary`.
  */
 export class MatchWebSocketManager {
   private readonly matchId: string
@@ -219,6 +240,8 @@ export class MatchWebSocketManager {
         onBall: this.callbacks.onBall,
         onLeaderboard: this.callbacks.onLeaderboard,
         onChat: this.callbacks.onChat,
+        onCommentary: this.callbacks.onCommentary,
+        onInningsSummary: this.callbacks.onInningsSummary,
       })
     }
 

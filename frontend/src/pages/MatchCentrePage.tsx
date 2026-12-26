@@ -2,6 +2,7 @@ import { Activity, ClipboardList, MessageCircle, Sparkles, Target } from 'lucide
 import { useState } from 'react'
 import { DEFAULT_MATCH_ID } from '../api/match'
 import { AskMatchPanel } from '../features/ask/AskMatchPanel'
+import { InningsSummaryCard } from '../features/ask/InningsSummaryCard'
 import { FanChatPanel } from '../features/chat/FanChatPanel'
 import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
 import { BallByBallFeed } from '../features/match/BallByBallFeed'
@@ -10,6 +11,7 @@ import { MatchScoreboard } from '../features/match/MatchScoreboard'
 import { ScorecardTable } from '../features/match/ScorecardTable'
 import { PredictionPanel } from '../features/predictions/PredictionPanel'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useAiStore } from '../stores/aiStore'
 import { useAuthStore } from '../stores/authStore'
 import { useChatStore } from '../stores/chatStore'
 import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
@@ -68,6 +70,18 @@ export function MatchCentrePage() {
   const loadChatHistory = useChatStore((s) => s.loadHistory)
   const sendChatMessage = useChatStore((s) => s.sendMessage)
 
+  const commentaryByKey = useAiStore((s) => s.commentary.byKey)
+  const summaries = useAiStore((s) => s.summaries)
+  const summaryLoading = useAiStore((s) => s.summaryLoading)
+  const askMessages = useAiStore((s) => s.askMessages)
+  const askLoading = useAiStore((s) => s.askLoading)
+  const askUnavailable = useAiStore((s) => s.askUnavailable)
+  const askError = useAiStore((s) => s.askError)
+  const lastFailedQuestion = useAiStore((s) => s.lastFailedQuestion)
+  const askQuestion = useAiStore((s) => s.ask)
+  const retryLastQuestion = useAiStore((s) => s.retryLastQuestion)
+  const clearAsk = useAiStore((s) => s.clearConversation)
+
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
   const selectPreviewBucket = useDevPreviewStore((s) => s.selectPreviewBucket)
@@ -115,6 +129,23 @@ export function MatchCentrePage() {
       onRetry={() => void loadLeaderboard(DEFAULT_MATCH_ID)}
       compact
       limit={5}
+    />
+  )
+
+  const innings1Summary = isPreview ? previewData.summary ?? null : summaries[1] ?? null
+
+  const askElement = (
+    <AskMatchPanel
+      innings={match?.innings ?? 1}
+      messages={isPreview ? previewData.askMessages ?? [] : askMessages}
+      isAuthenticated={isPreview ? true : isAuthenticated}
+      loading={!isPreview && askLoading}
+      unavailable={!isPreview && askUnavailable}
+      error={!isPreview ? askError : null}
+      canRetry={!isPreview && Boolean(lastFailedQuestion)}
+      onAsk={isPreview ? undefined : (q) => askQuestion(DEFAULT_MATCH_ID, q)}
+      onRetry={isPreview ? undefined : () => retryLastQuestion(DEFAULT_MATCH_ID)}
+      onClear={isPreview ? undefined : clearAsk}
     />
   )
 
@@ -191,7 +222,19 @@ export function MatchCentrePage() {
             {activeTab === 'live' && (
               <div id="panel-live" role="tabpanel" aria-labelledby="tab-live" className="space-y-4">
                 <CurrentMatchup scorecard={scorecard} />
-                <BallByBallFeed balls={feedBalls} latestSeq={match?.lastSeq} />
+                {innings1Summary && (
+                  <InningsSummaryCard
+                    innings={1}
+                    summary={innings1Summary}
+                    loading={!isPreview && Boolean(summaryLoading[1])}
+                    compact
+                  />
+                )}
+                <BallByBallFeed
+                  balls={feedBalls}
+                  commentaryByKey={isPreview ? {} : commentaryByKey}
+                  latestSeq={match?.lastSeq}
+                />
               </div>
             )}
             {activeTab === 'scorecard' && (
@@ -221,11 +264,7 @@ export function MatchCentrePage() {
             )}
             {activeTab === 'ask' && (
               <div id="panel-ask" role="tabpanel" aria-labelledby="tab-ask">
-                <AskMatchPanel
-                  isAuthenticated={isAuthenticated}
-                  isAvailable={false}
-                  answer={isPreview ? previewData.sampleAsk : null}
-                />
+                {askElement}
               </div>
             )}
           </div>
@@ -233,7 +272,19 @@ export function MatchCentrePage() {
           {/* Desktop Main Feed */}
           <div className="hidden lg:block space-y-4">
             <CurrentMatchup scorecard={scorecard} />
-            <BallByBallFeed balls={feedBalls} latestSeq={match?.lastSeq} />
+            {innings1Summary && (
+              <InningsSummaryCard
+                innings={1}
+                summary={innings1Summary}
+                loading={!isPreview && Boolean(summaryLoading[1])}
+                compact
+              />
+            )}
+            <BallByBallFeed
+              balls={feedBalls}
+              commentaryByKey={isPreview ? {} : commentaryByKey}
+              latestSeq={match?.lastSeq}
+            />
           </div>
         </div>
 
@@ -245,11 +296,7 @@ export function MatchCentrePage() {
           {predictionElement(true)}
           {leaderboardElement}
           {chatElement}
-          <AskMatchPanel
-            isAuthenticated={isAuthenticated}
-            isAvailable={false}
-            answer={isPreview ? previewData.sampleAsk : null}
-          />
+          {askElement}
         </aside>
       </div>
     </div>

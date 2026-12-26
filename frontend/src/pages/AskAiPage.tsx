@@ -1,16 +1,32 @@
 import { Sparkles } from 'lucide-react'
 import { DEFAULT_MATCH_ID } from '../api/match'
 import { AskMatchPanel } from '../features/ask/AskMatchPanel'
+import { InningsSummaryCard } from '../features/ask/InningsSummaryCard'
 import { FanChatPanel } from '../features/chat/FanChatPanel'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useAiStore } from '../stores/aiStore'
 import { useAuthStore } from '../stores/authStore'
 import { useChatStore } from '../stores/chatStore'
 import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
+import { useMatchStore } from '../stores/matchStore'
 
 export function AskAiPage() {
   useDocumentTitle('Ask AI')
   const isAuthenticated = useAuthStore((s) => s.status === 'authenticated')
   const user = useAuthStore((s) => s.user)
+  const innings = useMatchStore((s) => s.sync.match?.innings ?? 1)
+
+  const summaries = useAiStore((s) => s.summaries)
+  const summaryLoading = useAiStore((s) => s.summaryLoading)
+  const askMessages = useAiStore((s) => s.askMessages)
+  const askLoading = useAiStore((s) => s.askLoading)
+  const askUnavailable = useAiStore((s) => s.askUnavailable)
+  const askError = useAiStore((s) => s.askError)
+  const lastFailedQuestion = useAiStore((s) => s.lastFailedQuestion)
+  const askQuestion = useAiStore((s) => s.ask)
+  const retryLastQuestion = useAiStore((s) => s.retryLastQuestion)
+  const clearAsk = useAiStore((s) => s.clearConversation)
+
   const chatMessages = useChatStore((s) => s.messages)
   const chatLoading = useChatStore((s) => s.loading)
   const chatSending = useChatStore((s) => s.sending)
@@ -20,9 +36,12 @@ export function AskAiPage() {
   const chatRetryUntilMs = useChatStore((s) => s.retryUntilMs)
   const loadChatHistory = useChatStore((s) => s.loadHistory)
   const sendChatMessage = useChatStore((s) => s.sendMessage)
+
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
   const isPreview = isDevPreviewAllowed && previewEnabled && previewData !== null
+
+  const summary1 = isPreview ? previewData.summary ?? null : summaries[1] ?? null
 
   return (
     <div className="space-y-5">
@@ -43,13 +62,28 @@ export function AskAiPage() {
       </header>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-7 space-y-4">
           <AskMatchPanel
-            isAuthenticated={isAuthenticated}
-            isAvailable={false}
-            answer={isPreview ? previewData.sampleAsk : null}
+            innings={isPreview ? 2 : innings}
+            messages={isPreview ? previewData.askMessages ?? [] : askMessages}
+            isAuthenticated={isPreview ? true : isAuthenticated}
+            loading={!isPreview && askLoading}
+            unavailable={!isPreview && askUnavailable}
+            error={!isPreview ? askError : null}
+            canRetry={!isPreview && Boolean(lastFailedQuestion)}
+            onAsk={isPreview ? undefined : (q) => askQuestion(DEFAULT_MATCH_ID, q)}
+            onRetry={isPreview ? undefined : () => retryLastQuestion(DEFAULT_MATCH_ID)}
+            onClear={isPreview ? undefined : clearAsk}
           />
+          {summary1 && (
+            <InningsSummaryCard
+              innings={1}
+              summary={summary1}
+              loading={!isPreview && Boolean(summaryLoading[1])}
+            />
+          )}
         </div>
+
         <div className="lg:col-span-5">
           <FanChatPanel
             messages={isPreview ? previewData.chatMessages : chatMessages}

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AskAnswer } from '../types/ask'
+import type { ApiInningsSummary, AskMessage } from '../types/ask'
 import type { ApiChatMessage } from '../types/chat'
 import type { ApiLeaderboardEntry } from '../types/leaderboard'
 import type { ApiScorecardResponse } from '../types/match'
@@ -17,7 +17,8 @@ export interface DevPreviewData {
   leaderboard: ApiLeaderboardEntry[]
   chatMessages: ApiChatMessage[]
   predictions: MyPredictionsResponse
-  sampleAsk: AskAnswer
+  summary?: ApiInningsSummary
+  askMessages?: AskMessage[]
 }
 
 interface DevPreviewState {

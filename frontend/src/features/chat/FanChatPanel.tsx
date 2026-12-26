@@ -322,7 +322,7 @@ export function FanChatPanel({
                   ? 'Fan chat is coming soon'
                   : isRateLimited
                     ? `Wait ${cooldownSec}s to send…`
-                    : 'Share a reaction… (Enter to send, Shift+Enter for new line)'
+                    : 'Share a reaction… (Enter to send)'
               }
               className="min-w-0 flex-1 resize-none rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-subtle)] disabled:bg-[var(--surface-muted)] disabled:cursor-not-allowed"
             />

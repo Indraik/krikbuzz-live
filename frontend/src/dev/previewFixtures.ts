@@ -320,14 +320,31 @@ export function createPreviewFixtures(): DevPreviewData {
         },
       ],
     },
-    sampleAsk: {
-      question: 'What is the current run rate and required rate?',
-      answer:
-        'Illustrative preview answer only: India are 149/5 in 15.3 overs (CRR 9.61) needing 30 runs from 27 balls (RRR 6.67).',
-      evidence: ['Preview seq #113: totalRuns 149, totalWickets 5'],
-      source: 'FALLBACK',
-      asOfSeq: 113,
-      answeredAt: '2026-12-26T10:34:05Z',
+    summary: {
+      matchId: 'demo',
+      sessionId: 1,
+      innings: 1,
+      summary: 'Australia posted 178/6 in 20 overs with aggressive batting through the middle overs.',
+      highlights: [
+        'T. Head top-scored with 54 off 33 balls.',
+        'G. Maxwell struck 42 off 25 balls at 168.0 SR.',
+        'J. Bumrah led the bowling with 2/26 in 4 overs.',
+      ],
+      source: 'GENERATED',
     },
+    askMessages: [
+      {
+        id: 'preview-u-1',
+        role: 'user',
+        text: 'What is the current run rate and required rate?',
+        createdAt: '2026-12-26T10:34:00Z',
+      },
+      {
+        id: 'preview-a-1',
+        role: 'assistant',
+        text: 'India are 149/5 in 15.3 overs (CRR 9.61) needing 30 runs from 27 balls (RRR 6.67).',
+        createdAt: '2026-12-26T10:34:05Z',
+      },
+    ],
   }
 }

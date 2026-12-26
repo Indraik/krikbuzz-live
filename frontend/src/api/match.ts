@@ -1,4 +1,8 @@
-import type { AskAnswer } from '../types/ask'
+import type {
+  ApiAskResponse,
+  ApiCommentaryEvent,
+  ApiInningsSummary,
+} from '../types/ask'
 import type {
   ApiChatHistoryResponse,
   ApiChatMessage,
@@ -35,7 +39,15 @@ export const MATCH_API_ENDPOINTS = {
   chat: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/chat`,
   chatHistory: (matchId: string, limit = 50) =>
     `/matches/${encodeURIComponent(matchId)}/chat?limit=${encodeURIComponent(String(limit))}`,
+  commentary: (matchId: string, since = 0, limit = 50) =>
+    `/matches/${encodeURIComponent(matchId)}/commentary?since=${encodeURIComponent(String(since))}&limit=${encodeURIComponent(String(limit))}`,
   ask: (matchId: string) => `/matches/${encodeURIComponent(matchId)}/ask`,
+  inningsSummary: (matchId: string, innings: number, sessionId?: number | null) => {
+    const base = `/matches/${encodeURIComponent(matchId)}/innings/${encodeURIComponent(String(innings))}/summary`
+    return typeof sessionId === 'number' && sessionId > 0
+      ? `${base}?sessionId=${encodeURIComponent(String(sessionId))}`
+      : base
+  },
   wsPath: (matchId: string, since = 0) =>
     `/ws?matchId=${encodeURIComponent(matchId)}&since=${encodeURIComponent(String(since))}`,
 } as const
@@ -109,12 +121,7 @@ export async function fetchChatHistory(
   limit = 50,
   signal?: AbortSignal,
 ): Promise<ApiChatHistoryResponse> {
-  const config: AppAxiosRequestConfig = {
-    signal,
-    // Public read endpoint may return default 401 before chat controller is deployed;
-    // do not log out an authenticated user on an unmatched route probe.
-    skipAuthExpiry: true,
-  }
+  const config: AppAxiosRequestConfig = { signal, skipAuthExpiry: true }
   const { data } = await apiClient.get<ApiChatHistoryResponse>(
     MATCH_API_ENDPOINTS.chatHistory(matchId, limit),
     config,
@@ -126,9 +133,7 @@ export async function postChatMessage(
   matchId: string,
   payload: SubmitChatRequest,
 ): Promise<ApiChatMessage> {
-  const config: AppAxiosRequestConfig = {
-    skipAuthExpiry: true,
-  }
+  const config: AppAxiosRequestConfig = { skipAuthExpiry: true }
   const { data } = await apiClient.post<ApiChatMessage>(
     MATCH_API_ENDPOINTS.chat(matchId),
     payload,
@@ -137,12 +142,50 @@ export async function postChatMessage(
   return data
 }
 
+export async function fetchCommentary(
+  matchId: string,
+  since = 0,
+  limit = 50,
+  signal?: AbortSignal,
+): Promise<ApiCommentaryEvent[]> {
+  const config: AppAxiosRequestConfig = { signal, skipAuthExpiry: true }
+  const { data } = await apiClient.get<{ commentary?: unknown[]; items?: unknown[] } | unknown[]>(
+    MATCH_API_ENDPOINTS.commentary(matchId, since, limit),
+    config,
+  )
+  const rawList = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.commentary)
+      ? data.commentary
+      : Array.isArray(data?.items)
+        ? data.items
+        : []
+  return rawList.map((item) => ({ type: 'commentary', ...(item as object) })) as ApiCommentaryEvent[]
+}
+
 export async function askMatchQuestion(
   matchId: string,
   question: string,
-): Promise<AskAnswer> {
-  const { data } = await apiClient.post<AskAnswer>(MATCH_API_ENDPOINTS.ask(matchId), {
-    question,
-  })
+): Promise<ApiAskResponse> {
+  const config: AppAxiosRequestConfig = { skipAuthExpiry: true }
+  const { data } = await apiClient.post<ApiAskResponse>(
+    MATCH_API_ENDPOINTS.ask(matchId),
+    { question },
+    config,
+  )
+  return data
+}
+
+export async function fetchInningsSummary(
+  matchId: string,
+  innings: number,
+  sessionId?: number | null,
+  signal?: AbortSignal,
+): Promise<ApiInningsSummary> {
+  const config: AppAxiosRequestConfig = { signal, skipAuthExpiry: true }
+  const { data } = await apiClient.get<ApiInningsSummary>(
+    MATCH_API_ENDPOINTS.inningsSummary(matchId, innings, sessionId),
+    config,
+  )
   return data
 }

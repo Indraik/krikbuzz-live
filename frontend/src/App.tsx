@@ -10,6 +10,7 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { PredictionsPage } from './pages/PredictionsPage'
 import { ScorecardPage } from './pages/ScorecardPage'
 import { SignupPage } from './pages/SignupPage'
+import { useAiStore } from './stores/aiStore'
 import { useAuthStore } from './stores/authStore'
 import { useChatStore } from './stores/chatStore'
 import { useHealthStore, useMatchStore } from './stores/matchStore'
@@ -23,6 +24,7 @@ function AppBootstrap() {
   const loadMyPredictions = usePredictionStore((s) => s.loadMyPredictions)
   const resetPredictions = usePredictionStore((s) => s.reset)
   const resetChatAuthState = useChatStore((s) => s.resetAuthScopedState)
+  const resetAskAuthState = useAiStore((s) => s.resetAuthScopedAsk)
 
   useEffect(() => {
     void restoreSession()
@@ -46,8 +48,9 @@ function AppBootstrap() {
     } else if (authStatus === 'unauthenticated') {
       resetPredictions()
       resetChatAuthState()
+      resetAskAuthState()
     }
-  }, [authStatus, loadMyPredictions, resetPredictions, resetChatAuthState])
+  }, [authStatus, loadMyPredictions, resetPredictions, resetChatAuthState, resetAskAuthState])
 
   return null
 }
