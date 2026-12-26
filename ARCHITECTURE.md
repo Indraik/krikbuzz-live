@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads.
+The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads. Phase 5 adds native WebSocket delivery and ordered replay.
 
 ## Authentication and authorization
 
@@ -16,7 +16,8 @@ The React application checks GET /api/health on page load and manual retry. The 
 | --- | --- |
 | Public | GET /api/health, POST /api/auth/signup, POST /api/auth/login |
 | Public | GET /api/matches, GET /api/matches/*/balls, GET /api/matches/*/scorecard |
-| Public, future handlers | GET /api/matches/*/leaderboard, GET /ws |
+| Public | GET /ws (native WebSocket upgrade) |
+| Public, future handlers | GET /api/matches/*/leaderboard |
 | Authenticated | GET /api/auth/me and all otherwise unmatched routes |
 | Authenticated, future handlers | POST /api/matches/*/predictions, POST /api/matches/*/chat, POST /api/matches/*/ask |
 | ADMIN | POST /api/matches/*/simulate |
@@ -50,12 +51,12 @@ flowchart LR
   API -.-> AI
   Game --> Storage
   Fans -.-> Storage
-  Events -.-> Socket
+  Events --> Socket
   Events -.-> AI
   AI -.-> Socket
   Fans -.-> Socket
   Socket -.-> Redis[(Redis Pub/Sub)]
-  Socket -.-> UI
+  Socket --> Client
 ```
 
 ## Implemented PostgreSQL model
@@ -110,13 +111,32 @@ ScorecardService uses read-only PostgreSQL REPEATABLE READ transactions for cons
 
 ### Committed events and Phase 5
 
-SimulationService snapshots immutable BallCommittedEvent data before leaving the write transaction. A Spring transaction synchronization publishes it only in afterCommit, followed when applicable by OverCompletedEvent, InningsCompletedEvent and MatchCompletedEvent. Rollback emits nothing. The controller and replay mapper use the identical ball record. Phase 5 can subscribe using Spring event listeners, queue native WebSocket JSON outside the write path, and deduplicate or fill gaps using matchId and seq. Events are process-local and transient. Durable recovery uses the ball table and REST replay. No AI, Redis or WebSocket work runs in the scoring transaction.
+SimulationService snapshots immutable BallCommittedEvent data before leaving the write transaction. A Spring transaction synchronization publishes it only in afterCommit, followed when applicable by OverCompletedEvent, InningsCompletedEvent and MatchCompletedEvent. Rollback emits nothing. The controller and replay mapper use the identical ball record. The Spring BallBroadcastListener consumes the resulting payload, serializes it once with the application's Jackson mapper and offers the shared text to a snapshot of the match's subscribers. Network writes never run on the publisher or simulator thread. A separate listener can route a future event type to the same match group. Only balls currently have ordered delivery semantics.
+
+### Ordered handover
+
+1. Validate the public upgrade and reject a cursor above the committed match.last_seq. This check is separate from the replay cutoff.
+2. Register the connection in its match group before its writer queries a fresh high-water mark. Every subsequent local commit can enter that connection's sorted mailbox. A commit before registration is included in the new cutoff.
+3. Query PostgreSQL for seq greater than the writer cursor and at most the cutoff, ordered ascending in keyset pages of 128. Each page is mapped inside a separate short read transaction. No transaction spans a send.
+4. One writer sends only cursor + 1 and advances its cursor after a successful write. Under the mailbox lock it removes entries through that cursor. Duplicate queued events share a key, and old events are ignored.
+5. Drain the earliest queued entry. If a later event arrived first, fill the intervening range from committed database pages. Missing rows or read failures close the stream. No sequence number is skipped.
+6. The empty-mailbox check and wait share the producer lock. This is the atomic transition to live waiting. There is no second sender and no separate subscription switch. The same gap recovery continues for live events.
+
+### Backpressure and lifecycle
+
+Each admitted socket has one dedicated writer on a bounded executor with direct handoff, at most 128 concurrent writers per JVM and no queued connection tasks. A full executor rejects the new connection. This favors predictable isolation at the competition target of 50 spectators at the cost of a platform thread per active socket. Each mailbox holds at most 256 distinct pending balls in addition to a single replay page. A blocked send holds no mailbox or group lock. Embedded Tomcat's blocking send timeout is 3 seconds, with an elapsed-time check as well. Overflow, an unrecoverable gap or a failed write closes the session so the client can resume from its last applied sequence.
+
+A protocol ping is scheduled by the writer every 20 seconds. A missing pong by the next check ends the session. Disconnect, transport failure, application shutdown and the writer's finally path remove registrations. No authentication material is needed for this feed.
+
+### Deployment boundary
+
+Broadcasts are local to one Spring process. A second instance can commit a ball without notifying this instance. A later local ball triggers database gap recovery, but timely cross-instance delivery requires a future shared event source. Redis Pub/Sub can relay immutable committed events into the listener's match routing with the same duplicate checks. PostgreSQL remains the durable recovery source. The wire schema and cursor do not depend on Redis.
 
 ## Planned modules
 
 - Future feature controllers will exchange DTOs and delegate business rules and transaction boundaries to services. Repositories will handle persistence.
 - Prediction services will settle overs. Chat services will moderate and rate-limit submissions.
-- Native WebSocket JSON will deliver scores and chat. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
+- Native WebSocket JSON delivers balls. Chat is pending. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
 - AI commentary and summaries will run asynchronously after score updates. Ground Q&A in stored match facts and acknowledge missing evidence. Provider errors must never delay scoring.
 - The React client will add live views, offline support, notifications and voice input in later phases.
 

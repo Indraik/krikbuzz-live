@@ -1,6 +1,50 @@
-# Phase 4 match HTTP API
+# Match HTTP and native WebSocket APIs
 
-Use the backend on port 8080 or the Vite /api proxy. All examples describe the same illustrative first delivery. IDs and timestamps vary. Responses use JSON. The three GET routes are public. Unknown match IDs return 404. Only the POST requires an ADMIN bearer token. No WebSocket handler exists yet.
+Use the backend on port 8080 or the Vite /api proxy. All examples describe the same illustrative first delivery. IDs and timestamps vary. Responses use JSON. The three GET routes are public. Unknown match IDs return 404. Only the POST requires an ADMIN bearer token. Public spectators can also subscribe via native WebSocket.
+
+## WebSocket /ws?matchId=demo&since=100
+
+Connect locally to `ws://localhost:8080/ws?matchId=demo&since=100`. In deployment use `wss://<host>/ws?matchId=demo&since=100` through a TLS endpoint forwarding WebSocket upgrades. No token, subscription message, STOMP framing or subprotocol is needed. The server sends one JSON **text frame per ball**, with the same fields, values and types as one element of the REST balls array. There is no wrapper, initial snapshot or replay-complete frame.
+
+| Query parameter | Rules |
+| --- | --- |
+| matchId | Required once. An existing ID of 1–64 ASCII letters, digits, underscores or hyphens. |
+| since | Optional once. Defaults to 0. An exclusive decimal integer cursor with 1–19 digits, from 0 through 9223372036854775807. |
+
+Successful upgrade returns HTTP 101. A missing or malformed match ID, repeated parameter, negative, empty, malformed or overflowing cursor returns 400. Unknown matches return 404. A cursor ahead of the current committed sequence returns 409. Disallowed browser origins return 403. Same-origin clients, allowed origins configured with CORS_ALLOWED_ORIGINS, and non-browser clients without Origin are supported. A browser may hide HTTP upgrade failures, so refresh the scorecard when the cursor may be stale.
+
+Example first server message with since=0
+
+```json
+{
+  "type": "ball",
+  "matchId": "demo",
+  "sessionId": 1,
+  "seq": 1,
+  "innings": 1,
+  "over": 1,
+  "deliveryNumber": 1,
+  "striker": {"id": 1, "name": "Rohit Sharma"},
+  "nonStriker": {"id": 2, "name": "Yashasvi Jaiswal"},
+  "bowler": {"id": 14, "name": "Mitchell Marsh"},
+  "runs": 1,
+  "extras": 0,
+  "extraType": "NONE",
+  "wicket": false,
+  "wicketType": null,
+  "legal": true,
+  "totalRuns": 1,
+  "totalWickets": 0,
+  "legalBalls": 1,
+  "overs": "0.1",
+  "currentRunRate": 6.0,
+  "timestamp": "2026-12-26T10:55:00.123456Z"
+}
+```
+
+For initial display fetch the scorecard, render it and subscribe with its lastSeq. Apply each contiguous seq once and advance your local cursor only after applying the message. On disconnect reconnect with the last applied seq and bounded retry backoff. Do not reset at innings or session changes. The server replays missed balls before live balls. A current cursor waits quietly for the next delivery. A fresh snapshot is appropriate if the cursor is ahead or local state is lost.
+
+This is a read-only feed. Do not send application messages. WebSocket control frames handle ping/pong. A slow or failed connection can close and must reconnect for replay. The timestamp is generated in UTC immediately before database insertion, **before commit**. Only committed deliveries are sent. See [verification and timing](../tests/README.md).
 
 ## GET /api/matches
 

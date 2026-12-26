@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. See the [match API contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
+Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. Phase 5 streams committed balls over native WebSockets. See the [HTTP and WebSocket contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
 
 ## Stack
 
@@ -99,6 +99,19 @@ See [match APIs](docs/API.md) for JSON, [architecture](ARCHITECTURE.md#continuou
 .\mvnw.cmd "-Dtest=LiveSimulatorIT" test
 ```
 
+### Native live feed
+
+Read the current scorecard and open a native browser WebSocket using its lastSeq. This example assumes a same-origin HTTPS deployment or the Vite development proxy.
+
+```js
+const { lastSeq } = await fetch('/api/matches/demo/scorecard').then(r => r.json())
+const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+const socket = new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&since=${lastSeq}`)
+socket.onmessage = event => console.log(JSON.parse(event.data))
+```
+
+Reconnect using the last sequence actually applied. The server replays subsequent deliveries before continuing live. Omit since for full history. Spectators need no JWT. Production origins use CORS_ALLOWED_ORIGINS. Terminate TLS at the server or a WebSocket-capable reverse proxy and forward the HTTP upgrade. Use one backend instance until shared fan-out is implemented. See [ordering and limits](ARCHITECTURE.md#ordered-handover) and [repeatable tests](tests/README.md).
+
 ### Frontend
 
 From the repository root in a second PowerShell terminal run
@@ -109,7 +122,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api to http://localhost:8080 and /ws to ws://localhost:8080 with upgrades enabled. The WebSocket handler is pending. If the backend is stopped, the page shows a retry action.
+Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api to http://localhost:8080 and /ws to ws://localhost:8080 with upgrades enabled. The WebSocket upgrade is public for spectators. If the backend is stopped, the page shows a retry action.
 
 ### Environment variables
 
@@ -176,7 +189,7 @@ Run `.\mvnw.cmd clean test` from backend without PostgreSQL. Run `npm.cmd run bu
 - [x] PostgreSQL schema, Flyway migrations, JPA repositories and demo fixture
 - [x] Backend authentication and FAN/ADMIN role enforcement
 - [x] Continuous T20 simulation, live scoring, REST replay and scorecard
-- [ ] Native WebSocket delivery and reconnect
+- [x] Native WebSocket fan-out, ordered replay and reconnect on one backend instance
 - [ ] Predictions, leaderboard, moderated chat and Redis scaling
 - [ ] AI commentary, grounded Q&A and innings summaries
 - [ ] Offline PWA, wicket notifications and voice questions
@@ -202,3 +215,9 @@ Phase 4 used OpenAI Codex for scoring rules, migration V4, transactional schedul
 ### Phase 4 verification
 
 On an isolated PostgreSQL 18.1 cluster, the first 20 automatic deliveries produced 23/1 from 19 legal balls. The 19 measured intervals ranged from 2305 to 2621 ms and averaged 2546.8 ms. The restarted process continued session 1 at sequence 22 after sequence 21 committed during shutdown. A separate accelerated run completed games at sequences 246 and 495 and entered a third session. Outcomes vary with random generation.
+
+### Phase 5 verification
+
+A same-host Node.js test observed 50 real native WebSocket clients over 20 automatic deliveries each. All 1,000 deliveries matched REST replay. Latency from pre-insert timestamp through receipt averaged 37.059 ms, p95 was 117 ms and the maximum was 122 ms. The reconnect test resumed at 24, recovered 25–27 and stayed live through 30. These are local measurements. See [test details](tests/README.md#phase-5-measurements).
+
+Phase 5 used OpenAI Codex to implement the Spring WebSocket handler, PostgreSQL replay, per-client writers, automated tests, Node load harness and protocol documentation. No runtime AI integration was added.

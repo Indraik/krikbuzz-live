@@ -30,13 +30,21 @@
 - [x] Immutable ball, over, innings and session-completion events published after commit
 - [x] PostgreSQL concurrency, rollback, two accelerated cycles and live timing/restart verification
 
+## Phase 5
+
+- [x] Public native WebSocket upgrade, cursor validation and configurable browser origins
+- [x] Match groups, bounded per-client delivery, ping/pong and cleanup
+- [x] Ordered keyset replay, atomic handover, duplicate suppression and gap recovery
+- [x] Real reconnect across innings and sessions, rollback silence and slow-client isolation
+- [x] 50 local clients × 20 live balls, 1,000 received with maximum latency 122 ms
+
 ## Competition backlog
 
-M1 and M2 cover the implemented backend contracts. Phase 4 prepares replay and committed events for M3. WebSocket transport and client integration remain separate work.
+M1–M3 cover the verified backend contracts. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.
 
 - [x] M1 — Authentication and roles
 - [x] M2 — Live feed and scoring
-- [ ] M3 — WebSocket realtime and reconnect replay
+- [x] M3 — WebSocket realtime and reconnect replay
 - [ ] M4 — Predictions and leaderboard
 - [ ] M5 — Fan chat, rate limiting and AI moderation
 - [ ] M6 — AI commentary and grounded Q&A

@@ -14,6 +14,9 @@ public interface MatchRepository extends JpaRepository<Match, String> {
     @EntityGraph(attributePaths = {"teamA", "teamB"})
     List<Match> findAll();
 
+    @Query("select m.lastSeq from Match m where m.id = :id")
+    Optional<Long> lastSequence(String id);
+
     default Optional<Match> findDemo() {
         return findById("demo");
     }
