@@ -1,15 +1,31 @@
 import { CircleDot, Users } from 'lucide-react'
 import { EmptyState } from '../../components/ui/EmptyState'
-import type { BatterSnapshot, BowlerSnapshot } from '../../types/match'
-import { formatRate, formatStrikeRate } from './matchUtils'
+import type { ApiScorecardResponse } from '../../types/match'
+import { mapBattingStrikeRate } from './mappers'
+import { formatRate } from './matchUtils'
 
 interface CurrentMatchupProps {
-  batters: BatterSnapshot[]
-  bowler: BowlerSnapshot | null
+  scorecard: ApiScorecardResponse | null
 }
 
-export function CurrentMatchup({ batters, bowler }: CurrentMatchupProps) {
-  const hasData = batters.length > 0 || bowler !== null
+export function CurrentMatchup({ scorecard }: CurrentMatchupProps) {
+  const currentCard =
+    scorecard && scorecard.match.innings > 0
+      ? scorecard.innings.find((card) => card.innings === scorecard.match.innings) ?? null
+      : null
+
+  const activeBatters = [
+    scorecard?.striker ? { participant: scorecard.striker, isOnStrike: true } : null,
+    scorecard?.nonStriker ? { participant: scorecard.nonStriker, isOnStrike: false } : null,
+  ].filter((item): item is NonNullable<typeof item> => item !== null)
+
+  const activeBowler = scorecard?.bowler ?? null
+  const bowlerRow =
+    activeBowler && currentCard
+      ? currentCard.bowling.find((b) => b.player.id === activeBowler.id) ?? null
+      : null
+
+  const hasData = activeBatters.length > 0 || activeBowler !== null
 
   return (
     <section aria-label="Current batters and bowler" className="surface-card rounded-2xl p-4 sm:p-5">
@@ -23,7 +39,11 @@ export function CurrentMatchup({ batters, bowler }: CurrentMatchupProps) {
           compact
           icon={CircleDot}
           title="No active matchup"
-          description="Current batters and bowler statistics appear once an innings is underway."
+          description={
+            scorecard?.match.status === 'COMPLETED'
+              ? 'This match session has completed.'
+              : 'Current batters and bowler figures appear while an innings is in progress.'
+          }
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -41,37 +61,42 @@ export function CurrentMatchup({ batters, bowler }: CurrentMatchupProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {batters.map((batter) => (
-                  <tr key={batter.playerId} className="bg-[var(--surface)]">
-                    <td className="px-3 py-2.5 font-semibold text-[var(--text)] whitespace-nowrap">
-                      <span>{batter.name}</span>
-                      {batter.isOnStrike && (
-                        <span
-                          className="ml-1 text-[var(--accent-text)] font-bold"
-                          title="On strike"
-                          aria-label="on strike"
-                        >
-                          *
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-2 py-2.5 text-right font-bold tabular-nums text-[var(--text)]">
-                      {batter.runs}
-                    </td>
-                    <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                      {batter.balls}
-                    </td>
-                    <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                      {batter.fours}
-                    </td>
-                    <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                      {batter.sixes}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                      {formatStrikeRate(batter.strikeRate)}
-                    </td>
-                  </tr>
-                ))}
+                {activeBatters.map(({ participant, isOnStrike }) => {
+                  const row = currentCard?.batting.find((b) => b.player.id === participant.id)
+                  const runs = row?.runs ?? 0
+                  const balls = row?.balls ?? 0
+                  return (
+                    <tr key={participant.id} className="bg-[var(--surface)]">
+                      <td className="px-3 py-2.5 font-semibold text-[var(--text)] whitespace-nowrap">
+                        <span>{participant.name}</span>
+                        {isOnStrike && (
+                          <span
+                            className="ml-1 text-[var(--accent-text)] font-bold"
+                            title="On strike"
+                            aria-label="on strike"
+                          >
+                            *
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-2 py-2.5 text-right font-bold tabular-nums text-[var(--text)]">
+                        {runs}
+                      </td>
+                      <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
+                        {balls}
+                      </td>
+                      <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
+                        {row?.fours ?? 0}
+                      </td>
+                      <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
+                        {row?.sixes ?? 0}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
+                        {mapBattingStrikeRate(runs, balls)}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -83,37 +108,41 @@ export function CurrentMatchup({ batters, bowler }: CurrentMatchupProps) {
                 <tr>
                   <th scope="col" className="px-3 py-2 font-semibold">Bowler</th>
                   <th scope="col" className="px-2 py-2 font-semibold text-right">O</th>
-                  <th scope="col" className="px-2 py-2 font-semibold text-right">M</th>
                   <th scope="col" className="px-2 py-2 font-semibold text-right">R</th>
                   <th scope="col" className="px-2 py-2 font-semibold text-right">W</th>
+                  <th scope="col" className="px-2 py-2 font-semibold text-right">Wd</th>
+                  <th scope="col" className="px-2 py-2 font-semibold text-right">Nb</th>
                   <th scope="col" className="px-3 py-2 font-semibold text-right">Econ</th>
                 </tr>
               </thead>
               <tbody>
-                {bowler ? (
+                {activeBowler ? (
                   <tr className="bg-[var(--surface)]">
                     <td className="px-3 py-2.5 font-semibold text-[var(--text)] whitespace-nowrap">
-                      {bowler.name}
+                      {activeBowler.name}
                     </td>
                     <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                      {bowler.overs}
+                      {bowlerRow?.overs ?? '0.0'}
                     </td>
                     <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                      {bowler.maidens}
-                    </td>
-                    <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                      {bowler.runs}
+                      {bowlerRow?.runs ?? 0}
                     </td>
                     <td className="px-2 py-2.5 text-right font-bold tabular-nums text-[var(--text)]">
-                      {bowler.wickets}
+                      {bowlerRow?.wickets ?? 0}
+                    </td>
+                    <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
+                      {bowlerRow?.wides ?? 0}
+                    </td>
+                    <td className="px-2 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
+                      {bowlerRow?.noBalls ?? 0}
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                      {formatRate(bowler.economy)}
+                      {formatRate(bowlerRow?.economy ?? 0)}
                     </td>
                   </tr>
                 ) : (
                   <tr className="bg-[var(--surface)]">
-                    <td colSpan={6} className="px-3 py-4 text-center text-[var(--text-subtle)]">
+                    <td colSpan={7} className="px-3 py-4 text-center text-[var(--text-subtle)]">
                       No active bowler
                     </td>
                   </tr>

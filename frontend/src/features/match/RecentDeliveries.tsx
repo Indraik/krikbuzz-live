@@ -1,17 +1,18 @@
-import type { BallEvent } from '../../types/match'
+import type { ApiBallEvent } from '../../types/match'
 import { BallChip } from './BallChip'
 
 interface RecentDeliveriesProps {
-  balls: BallEvent[]
+  balls: ApiBallEvent[]
+  latestSeq?: number
 }
 
-export function RecentDeliveries({ balls }: RecentDeliveriesProps) {
-  const recent = balls.slice(-12)
+export function RecentDeliveries({ balls, latestSeq }: RecentDeliveriesProps) {
+  const recent = balls.slice(-6)
 
   return (
     <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-4 sm:flex-row sm:items-center sm:gap-3">
       <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-subtle)] shrink-0">
-        Recent balls
+        Last 6 balls
       </span>
       {recent.length === 0 ? (
         <span className="text-xs text-[var(--text-subtle)]">No deliveries recorded yet.</span>
@@ -23,7 +24,7 @@ export function RecentDeliveries({ balls }: RecentDeliveriesProps) {
         >
           {recent.map((ball) => (
             <div key={ball.seq} role="listitem">
-              <BallChip ball={ball} />
+              <BallChip ball={ball} isNew={latestSeq === ball.seq} />
             </div>
           ))}
         </div>

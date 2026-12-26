@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { DEFAULT_MATCH_ID } from './api/match'
 import { AppLayout } from './layouts/AppLayout'
 import { AskAiPage } from './pages/AskAiPage'
 import { LeaderboardPage } from './pages/LeaderboardPage'
@@ -10,11 +11,12 @@ import { PredictionsPage } from './pages/PredictionsPage'
 import { ScorecardPage } from './pages/ScorecardPage'
 import { SignupPage } from './pages/SignupPage'
 import { useAuthStore } from './stores/authStore'
-import { useHealthStore } from './stores/matchStore'
+import { useHealthStore, useMatchStore } from './stores/matchStore'
 
 function AppBootstrap() {
   const restoreSession = useAuthStore((s) => s.restoreSession)
   const checkBackendHealth = useHealthStore((s) => s.checkBackendHealth)
+  const acquireSubscription = useMatchStore((s) => s.acquireSubscription)
 
   useEffect(() => {
     void restoreSession()
@@ -25,6 +27,11 @@ function AppBootstrap() {
     void checkBackendHealth(controller.signal)
     return () => controller.abort()
   }, [checkBackendHealth])
+
+  // Single active live subscription for the demo match across routes (StrictMode-safe).
+  useEffect(() => {
+    return acquireSubscription(DEFAULT_MATCH_ID)
+  }, [acquireSubscription])
 
   return null
 }

@@ -11,6 +11,7 @@ import { PredictionPanel } from '../features/predictions/PredictionPanel'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useAuthStore } from '../stores/authStore'
 import { useDevPreviewStore } from '../stores/devPreviewStore'
+import { useMatchStore } from '../stores/matchStore'
 
 type MobileTab = 'live' | 'scorecard' | 'predictions' | 'chat' | 'ask'
 
@@ -29,24 +30,44 @@ export function MatchCentrePage() {
   const authStatus = useAuthStore((s) => s.status)
   const isAuthenticated = authStatus === 'authenticated'
 
+  const sync = useMatchStore((s) => s.sync)
+  const initialLoading = useMatchStore((s) => s.initialLoading)
+  const error = useMatchStore((s) => s.error)
+  const retry = useMatchStore((s) => s.retry)
+  const flash = useMatchStore((s) => s.flash)
+  const flashKey = useMatchStore((s) => s.flashKey)
+  const liveAnnouncement = useMatchStore((s) => s.liveAnnouncement)
+
   const previewEnabled = useDevPreviewStore((s) => s.enabled)
   const previewData = useDevPreviewStore((s) => s.data)
   const selectPreviewBucket = useDevPreviewStore((s) => s.selectPreviewBucket)
 
   const isPreview = import.meta.env.DEV && previewEnabled && previewData !== null
-  const match = isPreview ? previewData.match : null
-  const scorecards = isPreview ? previewData.scorecards : []
+  const scorecard = isPreview ? previewData.scorecard : sync.scorecard
+  const match = isPreview ? previewData.scorecard.match : sync.match
+  const recentBalls = isPreview ? previewData.scorecard.lastSix : sync.recentBalls
+  const feedBalls = isPreview ? previewData.scorecard.lastSix : sync.feedBalls
   const leaderboard = isPreview ? previewData.leaderboard : []
   const chatMessages = isPreview ? previewData.chatMessages : []
   const predictionInfo = isPreview ? previewData.prediction : null
 
   return (
     <div className="space-y-4 lg:space-y-5">
-      {/* Desktop 2-column Match Centre | Mobile stacked scoreboard + tabs */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5 items-start">
         {/* Main Column */}
         <div className="lg:col-span-8 space-y-4 min-w-0">
-          <MatchScoreboard match={match} isPreview={isPreview} />
+          <MatchScoreboard
+            match={match}
+            scorecard={scorecard}
+            recentBalls={recentBalls}
+            loading={!isPreview && initialLoading}
+            error={!isPreview ? error : null}
+            onRetry={() => void retry()}
+            flash={isPreview ? null : flash}
+            flashKey={flashKey}
+            liveAnnouncement={isPreview ? '' : liveAnnouncement}
+            isPreview={isPreview}
+          />
 
           {/* Mobile Tab Bar */}
           <div
@@ -82,16 +103,17 @@ export function MatchCentrePage() {
           <div className="lg:hidden space-y-4">
             {activeTab === 'live' && (
               <div id="panel-live" role="tabpanel" aria-labelledby="tab-live" className="space-y-4">
-                <CurrentMatchup
-                  batters={match?.currentBatters ?? []}
-                  bowler={match?.currentBowler ?? null}
-                />
-                <BallByBallFeed balls={match?.recentBalls ?? []} />
+                <CurrentMatchup scorecard={scorecard} />
+                <BallByBallFeed balls={feedBalls} latestSeq={match?.lastSeq} />
               </div>
             )}
             {activeTab === 'scorecard' && (
               <div id="panel-scorecard" role="tabpanel" aria-labelledby="tab-scorecard">
-                <ScorecardTable scorecards={scorecards} />
+                <ScorecardTable
+                  inningsCards={scorecard?.innings ?? []}
+                  striker={scorecard?.striker ?? null}
+                  bowler={scorecard?.bowler ?? null}
+                />
               </div>
             )}
             {activeTab === 'predictions' && (
@@ -135,11 +157,8 @@ export function MatchCentrePage() {
 
           {/* Desktop Main Feed */}
           <div className="hidden lg:block space-y-4">
-            <CurrentMatchup
-              batters={match?.currentBatters ?? []}
-              bowler={match?.currentBowler ?? null}
-            />
-            <BallByBallFeed balls={match?.recentBalls ?? []} />
+            <CurrentMatchup scorecard={scorecard} />
+            <BallByBallFeed balls={feedBalls} latestSeq={match?.lastSeq} />
           </div>
         </div>
 

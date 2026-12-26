@@ -12,8 +12,10 @@ export interface NormalizedApiError {
 export type HealthStatus = 'checking' | 'online' | 'offline'
 
 export type SocketConnectionStatus =
-  | 'disconnected'
-  | 'connecting'
-  | 'connected'
-  | 'reconnecting'
-  | 'unavailable'
+  | 'CONNECTING'
+  | 'LIVE'
+  | 'RECONNECTING'
+  | 'OFFLINE'
+  | 'ERROR'
+
+export type SyncTransport = 'websocket' | 'polling' | 'none'

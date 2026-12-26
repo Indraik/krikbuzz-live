@@ -1,28 +1,38 @@
-import { Calendar, MapPin, Radio } from 'lucide-react'
+import { Calendar, Radio } from 'lucide-react'
 import { ConnectionBadge } from '../../components/ConnectionBadge'
 import { Badge } from '../../components/ui/Badge'
-import type { MatchSummary } from '../../types/match'
+import type { ApiMatchSummary, MatchFormat } from '../../types/match'
+import { mapMatchTitle, mapStatusBadgeLabel } from './mappers'
 
 interface MatchHeaderProps {
-  match: MatchSummary | null
+  match: ApiMatchSummary | null
+  format?: MatchFormat
+  oversPerInnings?: number
+  result?: string | null
   isPreview?: boolean
 }
 
-export function MatchHeader({ match, isPreview = false }: MatchHeaderProps) {
+export function MatchHeader({
+  match,
+  format = 'T20',
+  oversPerInnings = 20,
+  result = null,
+  isPreview = false,
+}: MatchHeaderProps) {
   const statusBadge = match ? (
-    match.status === 'LIVE' ? (
+    match.status === 'RUNNING' ? (
       <Badge variant="danger">
         <span className="h-2 w-2 rounded-full bg-current motion-safe:animate-pulse" aria-hidden />
-        LIVE
+        {mapStatusBadgeLabel(match.status)}
       </Badge>
     ) : match.status === 'COMPLETED' ? (
-      <Badge variant="neutral">COMPLETED</Badge>
-    ) : match.status === 'INNINGS_BREAK' ? (
-      <Badge variant="warning">INNINGS BREAK</Badge>
+      <Badge variant="emerald">{mapStatusBadgeLabel(match.status)}</Badge>
+    ) : match.status === 'ABANDONED' ? (
+      <Badge variant="warning">{mapStatusBadgeLabel(match.status)}</Badge>
     ) : (
       <Badge variant="info">
         <Calendar size={11} aria-hidden />
-        {match.status.replace('_', ' ')}
+        {mapStatusBadgeLabel(match.status)}
       </Badge>
     )
   ) : (
@@ -37,25 +47,36 @@ export function MatchHeader({ match, isPreview = false }: MatchHeaderProps) {
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           {statusBadge}
-          <Badge variant="neutral">{match?.format ?? 'T20'}</Badge>
-          <span className="text-xs font-medium text-[var(--text-muted)]">
-            {match ? `${match.oversPerInnings} overs` : 'Match ID: demo'}
+          <Badge variant="neutral">{format}</Badge>
+          <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums">
+            {oversPerInnings} overs
           </span>
+          {match && match.sessionId !== null && (
+            <span className="text-xs text-[var(--text-subtle)] tabular-nums">
+              Session #{match.sessionId}
+            </span>
+          )}
         </div>
         <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--text)]">
-          {match ? match.title : 'Krikbuzz Live Match Centre'}
+          {match ? mapMatchTitle(match, format) : 'Krikbuzz Live Match Centre'}
         </h1>
-        <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-          <MapPin size={13} className="shrink-0" aria-hidden />
-          <span className="truncate">
-            {match
-              ? match.venue
-              : 'Live match stream and replay APIs are awaiting backend activation.'}
-          </span>
-        </p>
+        {result ? (
+          <p className="text-xs font-semibold text-[var(--accent-text)]">{result}</p>
+        ) : match ? (
+          <p className="text-xs text-[var(--text-muted)] tabular-nums">
+            {match.id} · Seq #{match.lastSeq} ·{' '}
+            {match.status === 'NOT_STARTED'
+              ? 'Waiting for the first delivery.'
+              : `Innings ${match.innings} · ${match.legalBalls} legal balls`}
+          </p>
+        ) : (
+          <p className="text-xs text-[var(--text-muted)]">
+            Connecting to live match scorecard and delivery feed.
+          </p>
+        )}
       </div>
 
-      <ConnectionBadge showRetry isPreview={isPreview} />
+      <ConnectionBadge showRetry showLastUpdated isPreview={isPreview} />
     </div>
   )
 }

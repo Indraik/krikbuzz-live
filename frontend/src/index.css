@@ -133,3 +133,35 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Restrained sports event animations */
+@keyframes kb-score-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.035); }
+  100% { transform: scale(1); }
+}
+
+@keyframes kb-delivery-in {
+  0% { opacity: 0.2; transform: translateY(-4px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes kb-flash-border {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.animate-score-pop {
+  animation: kb-score-pop 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-delivery-in {
+  animation: kb-delivery-in 260ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-score-pop,
+  .animate-delivery-in {
+    animation: none;
+  }
+}

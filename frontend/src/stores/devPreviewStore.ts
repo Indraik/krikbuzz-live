@@ -2,12 +2,11 @@ import { create } from 'zustand'
 import type { AskAnswer } from '../types/ask'
 import type { ChatMessageItem } from '../types/chat'
 import type { LeaderboardEntry } from '../types/leaderboard'
-import type { InningsScorecard, MatchSummary } from '../types/match'
+import type { ApiScorecardResponse } from '../types/match'
 import type { OverPrediction, PredictionBucket } from '../types/prediction'
 
 export interface DevPreviewData {
-  match: MatchSummary
-  scorecards: InningsScorecard[]
+  scorecard: ApiScorecardResponse
   leaderboard: LeaderboardEntry[]
   chatMessages: ChatMessageItem[]
   prediction: {
@@ -30,7 +29,7 @@ interface DevPreviewState {
 
 /**
  * Explicitly opt-in development-only visual preview store.
- * Guarded by `import.meta.env.DEV` so fixture code is completely excluded from production builds.
+ * Guarded by `import.meta.env.DEV` so fixture code is excluded from production builds.
  */
 export const useDevPreviewStore = create<DevPreviewState>((set) => ({
   enabled: false,
