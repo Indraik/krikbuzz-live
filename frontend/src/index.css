@@ -1,0 +1,61 @@
+﻿@import "tailwindcss";
+
+.page {
+  --surface: white;
+  --line: #d6e3e7;
+  --accent: #047857;
+  background: #f1f6f7;
+  color: #0b1c34;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+.dark {
+  color-scheme: dark;
+  --surface: #11233a;
+  --line: #31435b;
+  --accent: #6ee7b7;
+  background: #060f20;
+  color: white;
+}
+.panel {
+  background: var(--surface);
+  box-shadow: 0 24px 65px #001b3721;
+  border: 1px solid var(--line);
+}
+.hero {
+  background: url(/ball.svg) right center / auto 100% no-repeat,
+              linear-gradient(115deg, #08172e 30%, #064e4a);
+  color: white;
+  padding: 7rem 2.5rem;
+}
+button, .indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+}
+button {
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-weight: 600;
+  font-size: .875rem;
+}
+button:hover, button:focus-visible { border-color: var(--accent); color: var(--accent); }
+button:disabled { cursor: wait; opacity: .65; }
+.connection button { padding: 0 1rem; border-radius: 2rem; }
+.indicator { color: var(--accent); background: #10b98120; }
+.offline { background: #f9731620; color: #b94309; }
+.dark .offline { color: #fdba74; }
+@media (max-width: 800px) {
+  .hero { padding: 2rem 1.5rem 12rem; background-size: auto 12rem, cover; background-position: right bottom; }
+  .hero h1 { font-size: clamp(2rem, 10vw, 3.5rem); }
+}
+@media (max-width: 500px) {
+  .connection button { width: 100%; }
+}
