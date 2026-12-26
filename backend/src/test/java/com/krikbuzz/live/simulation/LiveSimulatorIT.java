@@ -23,7 +23,7 @@ class LiveSimulatorIT {
         String url = System.getenv("DB_URL");
         assertTrue(url != null && url.matches("jdbc:postgresql://(localhost|127[.]0[.]0[.]1):[0-9]+/krikbuzz_test_[a-f0-9]{32}"));
         var args = new java.util.ArrayList<>(List.of("--spring.datasource.url=" + url,
-                "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR",
+                "--GROQ_RPM=0", "--GEMINI_RPM=0", "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR",
                 "--krikbuzz.jwt.secret=" + TestKey.key(),
                 "--simulator.enabled=" + enabled, "--simulator.interval-ms=2500"));
         if (extra.length == 0) args.add("--krikbuzz.admin.email=");

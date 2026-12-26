@@ -56,19 +56,28 @@
 - [x] After-commit chat on 50 sockets with standings and 1,000 ordered balls
 - [ ] Verify live provider behavior when backend keys are available
 
+## Phase 8
+
+- [x] Bounded after-commit commentary batches, validated patterns, source tracking and restart repair
+- [x] Session-scoped questions, fixed calculations, restricted intent classification and refusals
+- [x] Historical innings summaries with three verified highlights and duplicate suppression
+- [x] REST recovery, native socket updates, per-provider budgets, cooldowns and ADMIN counters
+- [x] Mock inference, PostgreSQL integration and 50-client regression with delayed provider responses
+- [ ] Live provider smoke test when runtime credentials are available
+
 ## Competition backlog
 
-M1–M5 cover backend contracts. M5 verification used mocked providers. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.
+M1–M6 and G2 cover backend contracts. M5, M6 and G2 verification used mocked providers. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.
 
 - [x] M1 — Authentication and roles
 - [x] M2 — Live feed and scoring
 - [x] M3 — WebSocket realtime and reconnect replay
 - [x] M4 — Predictions and leaderboard
 - [x] M5 — Fan chat, rate limiting and AI moderation
-- [ ] M6 — AI commentary and grounded Q&A
+- [x] M6 — AI commentary and grounded Q&A
 - [ ] M7 — Responsive UI and accessibility
 - [ ] G1 — Redis Pub/Sub across two instances
-- [ ] G2 — AI innings summary with three highlights
+- [x] G2 — AI innings summary with three highlights
 - [ ] Bonus — Wicket push notifications
 - [ ] Bonus — Offline PWA scorecard
 - [ ] Bonus — Voice Ask the Match

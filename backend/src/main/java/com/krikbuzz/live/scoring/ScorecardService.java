@@ -68,22 +68,31 @@ public class ScorecardService {
                 .map(BallCommittedEvent::from).toList();
     }
 
+    public record Snapshot(Scorecard card, List<BallCommittedEvent> deliveries) {}
+
     public Scorecard scorecard(String id) {
+        return snapshot(id, null).card();
+    }
+
+    public Snapshot snapshot(String id, Long sessionId) {
         var match = matches.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var session = sessions.findFirstByMatchIdOrderBySessionNumberDesc(id).orElse(null);
+        var session = sessionId == null ? sessions.findFirstByMatchIdOrderBySessionNumberDesc(id).orElse(null)
+                : sessions.findById(sessionId).filter(s -> s.getMatch().getId().equals(id))
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         List<Innings> frames = session == null ? List.of() : innings.findBySessionIdOrderByInningsNumber(session.getId());
         List<Ball> history = session == null ? List.of() : balls.findByInningsSessionIdOrderBySeqAsc(session.getId());
         var current = frames.isEmpty() ? null : frames.getLast();
         boolean live = current != null && current.getStatus() == PlayStatus.RUNNING;
         var grouped = history.stream().collect(Collectors.groupingBy(b -> b.getInnings().getId()));
         var cards = frames.stream().map(i -> card(i, grouped.getOrDefault(i.getId(), List.of()))).toList();
-        return new Scorecard(summary(match, current), match.getLastSeq(), match.getMatchFormat(),
+        var deliveries = history.stream().map(BallCommittedEvent::from).toList();
+        var card = new Scorecard(summary(match, current), match.getLastSeq(), match.getMatchFormat(),
                 match.getOversPerInnings(), cards, live ? Participant.of(current.getStriker()) : null,
                 live ? Participant.of(current.getNonStriker()) : null, live ? Participant.of(current.getCurrentBowler()) : null,
-                live && current.isFreeHit(), history.stream().skip(Math.max(0, history.size() - 6))
-                        .map(BallCommittedEvent::from).toList(),
+                live && current.isFreeHit(), deliveries.subList(Math.max(0, deliveries.size() - 6), deliveries.size()),
                 session == null ? null : Side.of(session.getWinnerTeam()),
                 session == null ? null : session.getResultDescription());
+        return new Snapshot(card, deliveries);
     }
 
     private Summary summary(Match match, Innings frame) {

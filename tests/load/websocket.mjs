@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const base = new URL(process.argv[2] ?? 'http://localhost:8080')
 const predict = process.argv.includes('--predict')
+const coverage = process.argv.includes('--coverage')
 const chat = process.argv.includes('--chat') && predict
 let sendChat
 let predictor
@@ -36,7 +37,7 @@ function connect(since) {
   const url = new URL('/ws?matchId=demo&since=' + since, base)
   url.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
   const socket = new WebSocket(url)
-  const client = { socket, chats: new Map(), messages: new Map(), cursor: since, closing: false, opened: false }
+  const client = { socket, chats: new Map(), lines: new Map(), messages: new Map(), cursor: since, closing: false, opened: false }
   clients.push(client)
   socket.onopen = () => { client.opened = true }
   socket.onclose = () => { if (!client.closing) unexpectedCloses++ }
@@ -45,6 +46,16 @@ function connect(since) {
     const arrival = Date.now()
     try {
       const ball = JSON.parse(event.data)
+      if (ball.type === 'commentary' || ball.type === 'innings_summary') {
+        assert.equal(ball.matchId, 'demo')
+        assert.ok(!('seq' in ball))
+        if (ball.type === 'commentary') {
+          assert.ok(ball.ballSeq <= client.cursor)
+          assert.ok(!client.lines.has(ball.ballSeq))
+          client.lines.set(ball.ballSeq, ball)
+        } else assert.equal(ball.highlights.length, 3)
+        return
+      }
       if (ball.type === 'chat') {
         assert.equal(ball.matchId, 'demo')
         assert.ok(!('seq' in ball) && Number.isSafeInteger(ball.message.id))
@@ -165,6 +176,21 @@ async function load() {
       return true
     }).length
     assert.equal(result.leaderboardMatches, count)
+  }
+  if (coverage && !failure) {
+    await until(() => clients.every(c => c.lines.has(end)))
+    const page = await get('commentary?since=' + start + '&limit=' + deliveries)
+    assert.equal(page.commentaries.length, deliveries)
+    result.sources = {}
+    for (const [i, line] of page.commentaries.entries()) {
+      assert.equal(line.ballSeq, start + 1 + i)
+      assert.equal(line.sessionId, balls[line.ballSeq - initial - 1].sessionId)
+      result.sources[line.source] = (result.sources[line.source] || 0) + 1
+      for (const c of clients) {
+        assert.deepEqual(c.lines.get(line.ballSeq), { type: 'commentary', matchId: 'demo', ...line })
+      }
+    }
+    assert.ok(result.sources.GENERATED > 0)
   }
   console.log('LOAD ' + JSON.stringify(result))
   if (failure) throw failure

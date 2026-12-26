@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads. Phase 5 adds native WebSocket delivery and ordered replay. Phase 6 adds next-over predictions and live session standings. Phase 7 adds moderated fan chat.
+The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads. Phase 5 adds native WebSocket delivery and ordered replay. Phase 6 adds next-over predictions and live session standings. Phase 7 adds moderated fan chat. Phase 8 adds asynchronous delivery coverage, grounded questions and innings recaps.
 
 ## Authentication and authorization
 
@@ -22,7 +22,9 @@ The React application checks GET /api/health on page load and manual retry. The 
 | Authenticated | POST /api/matches/*/predictions, GET /api/matches/*/predictions/me |
 | Public | GET /api/matches/*/chat |
 | Authenticated | POST /api/matches/*/chat |
-| Authenticated, planned | POST /api/matches/*/ask |
+| Authenticated | POST /api/matches/*/ask |
+| Public | GET /api/matches/*/commentary, GET /api/matches/*/innings/*/summary |
+| ADMIN | GET /api/ai/diagnostics |
 | ADMIN | POST /api/matches/*/simulate |
 
 Security is stateless. No form login, HTTP Basic or cookie session supplies authentication. CSRF protection is disabled for this explicit bearer-header flow. Revisit that decision if browser-managed authentication is introduced. Explicit CORS origins allow GET, POST and preflight with Authorization and Content-Type headers. Credentialed CORS is disabled. Filter and MVC failures use a numeric status and a safe message without exception details.
@@ -59,8 +61,13 @@ flowchart LR
   Game --> Storage
   Fans --> Storage
   Events --> Socket
-  Events -.-> AI
-  AI -.-> Socket
+  Events --> Coverage[Bounded coverage worker]
+  Coverage --> AI
+  Coverage --> Storage
+  Coverage --> Socket
+  Client --> Ask[Grounded questions]
+  Ask --> Storage
+  Ask --> AI
   Fans --> Events
   Socket -.-> Redis[(Redis Pub/Sub)]
   Socket --> Client
@@ -173,11 +180,36 @@ Spring RestClient sends at most one request per configured provider, Groq then G
 
 A short transaction resolves the author, inserts into V2 chat_messages and registers the immutable result for an AFTER_COMMIT listener. On rollback no frame is sent. Each match subscriber has a separate 256-frame FIFO behind pending balls and eligible standings. Overflow closes a slow socket for recovery. Concurrent commits can notify in different orders. History uses chat_recent and the stable ID tie-breaker. Clients merge POST, WebSocket and history by ID. Chat survives session rollover, has no delivery sequence and uses REST for recovery after disconnect or process failure.
 
+## Grounded match coverage
+
+### Asynchronous generation and recovery
+
+SimulationService publishes BallCommittedEvent and InningsCompletedEvent after the scoring transaction commits. Listeners only offer to queues holding 256 deliveries and 16 innings completions. A dedicated single consumer prioritizes completed innings and drains up to four available deliveries per live batch. No delay is introduced to fill a batch. PostgreSQL reads finish before the worker waits on an AI provider. It persists validated results in a separate short transaction and publishes a socket update after that transaction returns. The scheduler, score publisher and socket writers never perform inference.
+
+Each delivery is reloaded by match and sequence. A previous no-ball in the same innings establishes a free hit through intervening wides. The server builds a small set of safe phrases for each outcome, keyed by the database ball ID. The provider selects a line per ID in a JSON object. Exact phrase membership, key count, duplicate detection and trailing-token checks prevent invented statistics and misattributed names. Names are inserted locally. GENERATED represents constrained model selection. A cache of up to 64 validated patterns keyed by outcome, extras, wicket and free-hit state can supply CACHED_AI on failure or budget exhaustion. A deterministic first choice gives FALLBACK. The model has no ability to describe shot direction or other unrecorded details.
+
+The same worker uses the completed innings and its own session, including after rollover. The provider chooses one verified score sentence and three distinct highlights from the top batter, leading wicket taker, boundaries, extras and best complete over. Any invalid selection discards the provider response. A deterministic recap still has exactly three highlights. Ties for runs use the first batter in scorecard order. Bowler ties prefer fewer conceded runs, then scorecard order.
+
+Before requesting generation the worker skips already persisted rows. PostgreSQL unique constraints enforce one record per ball and innings. On startup and periodically it scans for up to 32 missing lines and four missing summaries at a time. It waits one second between full repair batches and normally checks every 30 seconds. A 30-second grace period after startup protects new live events from a race with repair. Repair uses no provider quota. Overflow or interrupted work is recoverable this way. Historical repairs are available over REST. The repair queries bound returned data but scanning a long history can still be costly.
+
+A separate 256-entry mailbox per connection drops the oldest pending coverage update on overflow. The single writer prioritizes balls, eligible standings and chat and waits until the associated sequence has been delivered. Commentary and innings_summary frames carry no seq. On reconnect retrieve annotations from REST and merge by stable keys. Delivery order between annotations is independent of score replay.
+
+### Grounded questions
+
+An authenticated question reads the latest scorecard, player roster and session deliveries in one PostgreSQL REPEATABLE READ snapshot. The transaction closes before classification. A vocabulary check rejects unknown terms, dates, ambiguous player aliases, unrecorded statistics and prompt overrides. A full player name takes precedence over a unique first or last name. Explicit innings references restrict scope. The default is the latest innings. English rules and a small set of Tanglish phrases identify common intents. For selected paraphrases such as match situation or batting pair, a model can classify a normalized question within a restricted set or refuse. Unavailable or malformed model output falls back to local intent resolution.
+
+Only Java code reads the snapshot, filters by innings and participant ID, computes aggregates and renders answers. The model supplies no arithmetic, query text or final answer text. Last six counts physical deliveries. Completed overs require six legal balls and include extras. Recent wickets returns up to three dismissals. Run rates use scorecard values rounded to two decimals. A missing fact or unsupported request produces a refusal or availability message. The grammar handles one question at a time and may decline unfamiliar phrasing. No chat, account, JWT or provider data is included in a fact query. Questions are not persisted. A supported paraphrase can be sent to the configured providers, so avoid private details and disable HTTP tracing.
+
+### Request budgets
+
+Groq and Gemini each have a synchronized rolling 60-second ledger of attempts. Caps range from zero to 100,000. Zero skips a provider. The background threshold is half the cap rounded down. At caps of ten or more the last background slot is reserved for an innings recap. Ask may use the cap less one quarter rounded down. Chat may use the full cap. All thresholds use the same provider total, so interactive traffic can preempt background requests. Separate direct-handoff pools bound chat, question and background calls to 8, 4 and 2 by default, configurable from 1 to 32. The coverage consumer normally issues one batch at a time.
+
+HTTP 429 starts a provider-wide cooldown using Retry-After seconds or an HTTP date, with a one-second minimum and 60-second default. Each provider is tried at most once per request. Provider failures never expose response bodies. An ADMIN can inspect aggregate counts at GET /api/ai/diagnostics. Limits, counters, caches and cooldowns are local to the process and reset on restart. RPM settings cannot guarantee token limits, daily allowances or cost limits. No billing account is provisioned.
+
 ## Planned modules
 
 - Future feature controllers will exchange DTOs and delegate business rules and transaction boundaries to services. Repositories will handle persistence.
-- Native WebSocket JSON delivers balls, chat and leaderboard snapshots. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
-- AI commentary and summaries will run asynchronously after score updates. Ground Q&A in stored match facts and acknowledge missing evidence. Provider errors must never delay scoring.
+- Native WebSocket JSON delivers balls, chat, leaderboard snapshots, commentary and innings summaries. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
 - The React client will add live views, offline support, notifications and voice input in later phases.
 
 ## Trade-offs

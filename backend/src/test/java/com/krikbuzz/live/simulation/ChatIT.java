@@ -23,10 +23,18 @@ class ChatIT {
         @Bean @Primary
         AiProviderRouter mockProviders() {
             return new AiProviderRouter(List.of((policy, input) -> {
+                if (policy.contains("cricket commentary")) {
+                    try { Thread.sleep(3000); }
+                    catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+                    var json = JsonMapper.builder().build();
+                    var output = json.createObjectNode();
+                    json.readTree(input).properties().forEach(e -> output.put(e.getKey(), e.getValue().get(1).asString()));
+                    return output.toString();
+                }
                 if (input.contains("outage")) return "{}";
                 if (input.contains("reject")) return "{\"decision\":\"BLOCK\",\"category\":\"ABUSE\"}";
                 return "{\"decision\":\"ALLOW\",\"category\":\"SAFE\"}";
-            }), 2000);
+            }), 5000);
         }
     }
 

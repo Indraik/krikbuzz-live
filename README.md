@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. Phase 5 streams committed balls over native WebSockets. Phase 6 adds predictions and live session standings. Phase 7 adds persistent moderated chat. See the [HTTP and WebSocket contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
+Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. Phase 5 streams committed balls over native WebSockets. Phase 6 adds predictions and live session standings. Phase 7 adds persistent moderated chat. Phase 8 adds ball commentary, grounded questions and three-highlight innings summaries. See the [HTTP and WebSocket contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
 
 ## Stack
 
@@ -136,6 +136,22 @@ Invoke-RestMethod "$($chat)?limit=50"
 
 A local filter rejects obvious violations before AI. Groq uses [Chat Completions JSON mode](https://console.groq.com/docs/structured-outputs) with a [production model](https://console.groq.com/docs/models). Gemini uses [generateContent](https://ai.google.dev/api/generate-content) with [Gemini Flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash). Select models compatible with these JSON formats. The server accepts only validated approvals. Rejection returns 422. Missing keys, disabled AI or exhausted providers leave history and scoring available and return 503 for messages that require AI. The sixth attempt in a rolling ten seconds per user and match returns 429 with Retry-After. See [chat contracts](docs/API.md#post-apimatchesidchat) and [privacy and limits](ARCHITECTURE.md#fan-chat).
 
+### Commentary, Ask the Match and innings summaries
+
+Use the same backend Groq and Gemini settings as chat. No new credentials or database migration are required. Without keys, cricket facts still drive commentary, answers and summaries. AI_MODERATION_ENABLED controls chat only. A configured provider can be called automatically for live deliveries and completed innings. Set both RPM caps to zero to prevent all inference. Review your provider plan before enabling keys. No billing settings are changed.
+
+With the backend running and a signed-in session from the authentication example, run these commands in PowerShell.
+
+```powershell
+$m = 'http://localhost:8080/api/matches/demo'
+Invoke-RestMethod "$m/commentary?since=0&limit=50"
+Invoke-RestMethod "$m/ask" -Method Post -Headers @{ Authorization = "Bearer $($session.token)" } -ContentType 'application/json' -Body '{"question":"Who is the top scorer?"}'
+# After the first innings finishes
+Invoke-RestMethod "$m/innings/1/summary"
+```
+
+The public socket carries commentary and innings_summary alongside the ball, chat and leaderboard frames. Merge late commentary by ballSeq and sessionId. Only ball frames advance replay. See [payloads and recovery](docs/API.md#get-apimatchesidcommentarysince0limit50), [grounding and quotas](ARCHITECTURE.md#grounded-match-coverage) and [verification](tests/README.md#phase-8-verification).
+
 ### Native live feed
 
 Read the current scorecard and open a native browser WebSocket using its lastSeq. This example assumes a same-origin HTTPS deployment or the Vite development proxy.
@@ -182,6 +198,11 @@ Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api
 | GEMINI_MODEL | Default gemini-3.6-flash |
 | AI_MODERATION_ENABLED | Default true. False prevents AI calls and approvals |
 | AI_TIMEOUT_MS | Per provider, 1–15000 ms, default 4000 |
+| GROQ_RPM | Rolling 60-second request cap for Groq, default 30 |
+| GEMINI_RPM | Rolling 60-second request cap for Gemini, default 15 |
+| AI_CHAT_CONCURRENCY | Chat provider workers, default 8 |
+| AI_ASK_CONCURRENCY | Interactive question workers, default 4 |
+| AI_BACKGROUND_CONCURRENCY | Background provider workers, default 2 |
 | REDIS_URL | Reserved for Pub/Sub |
 
 Leave reserved values empty. Keep secrets out of the frontend, including all VITE_ variables.
@@ -234,7 +255,7 @@ Run `.\mvnw.cmd clean test` from backend without PostgreSQL. Run `npm.cmd run bu
 - [x] Next-over predictions and live session leaderboard
 - [x] Moderated backend chat, public history and rolling rate limits (mock provider verification)
 - [ ] Redis scaling
-- [ ] AI commentary, grounded Q&A and innings summaries
+- [x] Backend commentary, grounded Q&A and three-highlight innings summaries (mock provider verification)
 - [ ] Offline PWA, wicket notifications and voice questions
 
 See [TASKS.md](TASKS.md) for tracking and [ARCHITECTURE.md](ARCHITECTURE.md) for design decisions.
@@ -273,4 +294,10 @@ Phase 6 used OpenAI Codex to implement prediction locking, the V5 void marker, t
 
 ### Phase 7 verification and AI usage log
 
-OpenAI Codex implemented chat admission, history, moderation adapters, after-commit delivery, tests and documentation. Runtime AI is limited to chat moderation. Automated verification used mock HTTP responses and test doubles. Neither provider key was present, so no live inference was verified. On isolated PostgreSQL, 50 local clients received 500 chat frames, matching standings and 1,000 ordered balls with a maximum ball latency of 302 ms. See [verification details](tests/README.md#phase-7-verification).
+OpenAI Codex implemented chat admission, history, moderation adapters, after-commit delivery, tests and documentation. At Phase 7 runtime AI was limited to chat moderation. Automated verification used mock HTTP responses and test doubles. Neither provider key was present, so no live inference was verified. On isolated PostgreSQL, 50 local clients received 500 chat frames, matching standings and 1,000 ordered balls with a maximum ball latency of 302 ms. See [verification details](tests/README.md#phase-7-verification).
+
+### Phase 8 verification and AI usage log
+
+OpenAI Codex implemented constrained commentary and summary generation, request budgets, grounded question handling, recovery, tests and documentation. Runtime use shares the Groq and Gemini clients. Only model selections that pass server validation are accepted. The automated tests used mock inference. Neither provider key was present, so live inference, model quality and external latency remain unverified.
+
+With three-second mock commentary calls, all 50 clients received 20 ordered deliveries and matching commentary, plus ten chat messages each and matching standings. Ball latency averaged 47.972 ms and peaked at 131 ms. Of the 20 lines, nine used mock model selections, four reused validated patterns and seven used deterministic fallback. See [Phase 8 verification](tests/README.md#phase-8-verification).

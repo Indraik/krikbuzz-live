@@ -15,7 +15,7 @@ For opt-in integration suites, use local PostgreSQL with createdb and psql on PA
 cd backend
 $env:DB_USERNAME = Read-Host 'PostgreSQL test role'
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PostgreSQL test password' -AsSecureString)).Password
-foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'ChatIT', 'WebSocketLoadIT')) {
+foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'ChatIT', 'CoverageIT', 'WebSocketLoadIT')) {
     $db = 'krikbuzz_test_' + [guid]::NewGuid().ToString('N')
     createdb -h localhost -p 5432 -U $env:DB_USERNAME -W $db
     if ($LASTEXITCODE) { throw 'Could not create isolated database' }
@@ -30,6 +30,31 @@ foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'We
 ```
 
 LiveSimulatorIT enables automatic scheduling and verifies restart. WebSocketIT drives the transactional service on demand. PredictionIT uses a test-only delivery generator to force illegal deliveries, ties, lock races, partial overs, a restart and rollover. WebSocketLoadIT runs the real simulator, submits an isolated prediction and launches load and reconnect checks on an ephemeral local port. Allow several minutes for the full suite. Database and rollback tests run locally only.
+
+## Phase 8 verification
+
+Run the default Maven tests and the fresh database loop above. The loopback simulator harness sets both production RPM budgets to zero. Explicit test routers use controlled responses and local budgets.
+
+- CommentaryGeneratorTest checks every simulated delivery type, validated batches, player substitution, cached patterns, malformed output and deterministic fallback.
+- AiBudgetTest and AiProviderTest exercise 429 cooldown, quota reservations, delayed calls, transport errors and provider fallback. QuestionIntentResolverTest covers all supported intent categories and refusals.
+- CoverageIT uses scripted deliveries, actual signup and HTTP, PostgreSQL, a real socket and mock inference. It checks no-ball and wide handling, same-session calculations, duplicates, generated and rejected summaries, historical isolation, rollover and restart. The restart case removes two generated fixtures only from the disposable database and checks restoration without inference.
+- WebSocketLoadIT supplies a three-second commentary provider, real scheduling and 50 sockets. The Node harness runs with --predict --chat --coverage. It compares every measured annotation with REST by sequence and session, checks the corresponding ball arrived first and verifies that standings and chat continue. These options write fixtures and are intended only for this local test.
+- A live smoke test was unavailable because neither runtime key was set. To verify separately, configure a single provider with a small RPM cap on a disposable server. Observe a new GENERATED line, ask "Match situation?" while signed in, and compare the ADMIN successful counter before and after each request. Check a completed recap against the historical scorecard. Repeat with the other provider separately. Avoid recording prompts or keys. Live calls may incur charges.
+
+### Phase 8 local measurements
+
+On one backend with an isolated PostgreSQL cluster and a three-second mock commentary provider, 50 clients observed sequences 2–21. Each of 1,000 ball payloads and 1,000 commentary frames matched REST. All 500 chat frames and all 50 standings snapshots matched. There were zero missing, duplicate, out-of-order or late balls, unexpected disconnects or client errors. The follow-up reconnect resumed at 24, replayed 25–27 and stayed live through 30. All nine ball payloads matched REST.
+
+| Measurement | Value |
+| --- | ---: |
+| Minimum / mean ball latency | 12 / 47.972 ms |
+| p50 / p95 / p99 | 41 / 123 / 128 ms |
+| Maximum | 131 ms |
+| GENERATED with a test provider | 9 of 20 |
+| CACHED_AI from validated mock patterns | 4 of 20 |
+| FALLBACK | 7 of 20 |
+
+The source mix varies with delivery outcomes and quota usage. These figures measure one local run. Run Maven suites sequentially in a checkout to avoid recompiling classes under a live test JVM.
 
 ## Phase 7 verification
 

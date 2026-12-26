@@ -17,7 +17,7 @@ class WebSocketLoadIT {
     }
 
     private void runNode(String base, String mode) throws InterruptedException, IOException {
-        var process = new ProcessBuilder("node", "../tests/load/websocket.mjs", base, mode, "--chat")
+        var process = new ProcessBuilder("node", "../tests/load/websocket.mjs", base, mode, "--chat", "--coverage")
                 .redirectErrorStream(true).start();
         try {
             assertTrue(process.waitFor(180, TimeUnit.SECONDS), "Node test timed out");

@@ -4,7 +4,7 @@ Use the backend on port 8080 or the Vite /api proxy. Examples use illustrative I
 
 ## WebSocket /ws?matchId=demo&since=100
 
-Connect locally to `ws://localhost:8080/ws?matchId=demo&since=100`. In deployment use `wss://<host>/ws?matchId=demo&since=100` through a TLS endpoint forwarding WebSocket upgrades. No token, subscription message, STOMP framing or subprotocol is needed. The server sends one JSON **text frame per ball**, with the same fields, values and types as one element of the REST balls array. Chat and leaderboard snapshots share this connection. Dispatch on type before reading seq. There is no initial snapshot or replay-complete frame.
+Connect locally to `ws://localhost:8080/ws?matchId=demo&since=100`. In deployment use `wss://<host>/ws?matchId=demo&since=100` through a TLS endpoint forwarding WebSocket upgrades. No token, subscription message, STOMP framing or subprotocol is needed. The server sends one JSON **text frame per ball**, with the same fields, values and types as one element of the REST balls array. Chat, commentary, innings summaries and leaderboard snapshots share this connection. Dispatch on type before reading seq. There is no initial snapshot or replay-complete frame.
 
 | Query parameter | Rules |
 | --- | --- |
@@ -162,6 +162,68 @@ Replace the complete board for the matching session. Never increment the ball cu
 | 409 | OVER_LOCKED | Over has started or completed |
 | 409 | FUTURE_OVER | Over is later than the next available one |
 | 409 | DUPLICATE_PREDICTION | The user already picked this eligible over |
+
+## GET /api/matches/{id}/commentary?since=0&limit=50
+
+Public. HTTP 200 returns stored lines in increasing ballSeq across sessions. The exclusive since cursor is a nonnegative signed 64-bit delivery sequence. Limit is 1–100, default 50. A missing page returns an empty commentaries array. An invalid range returns 400 and an unknown match returns 404.
+
+```json
+{"matchId":"demo","commentaries":[{"ballSeq":125,"sessionId":1,"text":"FOUR! Rohit Sharma adds four against Mitchell Starc.","source":"GENERATED"}]}
+```
+
+WebSocket commentary arrives independently after the corresponding delivery.
+
+```json
+{"type":"commentary","matchId":"demo","sessionId":1,"ballSeq":125,"text":"FOUR! Rohit Sharma adds four against Mitchell Starc.","source":"GENERATED"}
+```
+
+Attach by matchId, sessionId and ballSeq. Paginate by the final ballSeq. Generation may lag, and pages can have gaps while repair runs. Re-fetch from before any missing sequence. On reconnect, recover annotations separately from ball replay. Never advance the ball cursor on commentary or summary frames.
+
+## POST /api/matches/{id}/ask
+
+Supply Authorization: Bearer <token> and Content-Type: application/json. Send a single nonblank question of at most 500 UTF-16 code units without control characters.
+
+```json
+{"question":"Who is the top scorer?"}
+```
+
+HTTP 200 returns one string field.
+
+```json
+{"answer":"Rohit Sharma tops the scorecard with 78 off 46 balls."}
+```
+
+Unsupported questions also return 200.
+
+```json
+{"answer":"I can only answer questions supported by the recorded match data."}
+```
+
+The latest session and its current or final innings are the default. Specify "first innings" or "second innings" to change the scope. Examples include "Rohit runs evlo?", "Who is bowling?", "Required run rate?", "Last three completed overs" and "Recent wickets". Ask one question at a time. Invalid bodies return 400, missing or invalid credentials 401 and unknown matches 404.
+
+## GET /api/matches/{id}/innings/{innings}/summary
+
+Public. Use innings 1 or 2. Optional positive sessionId selects a historical session of this match, for example /api/matches/demo/innings/1/summary?sessionId=1. Omit sessionId for the latest session. Invalid numbers return 400. Missing matches, sessions, incomplete innings and summaries still being prepared return 404. Retry after the completion event if necessary.
+
+```json
+{"matchId":"demo","sessionId":1,"innings":1,"summary":"India finished on 165 for 6 after 20.0 overs.","highlights":["Rohit Sharma tops the scorecard with 78 off 46 balls.","Mitchell Starc took 3 for 27.","14 fours and 6 sixes."],"source":"GENERATED"}
+```
+
+The WebSocket sends the same fields plus type.
+
+```json
+{"type":"innings_summary","matchId":"demo","sessionId":1,"innings":1,"summary":"India finished on 165 for 6 after 20.0 overs.","highlights":["Rohit Sharma tops the scorecard with 78 off 46 balls.","Mitchell Starc took 3 for 27.","14 fours and 6 sixes."],"source":"GENERATED"}
+```
+
+GENERATED means a validated provider selection for this request. CACHED_AI means reuse of a validated commentary pattern with fresh player substitutions. FALLBACK means a deterministic server rendering. Summaries always have exactly three highlights and use GENERATED or FALLBACK.
+
+## GET /api/ai/diagnostics
+
+ADMIN bearer only. HTTP 200 returns process-local counts since startup. The first three count persisted commentary. Successful counts validated provider outputs across all features, including one per successful batch. RateLimited counts upstream HTTP 429 responses. No credentials, prompts, questions or response content are returned.
+
+```json
+{"GENERATED":0,"CACHED_AI":0,"FALLBACK":0,"successful":0,"timeouts":0,"rateLimited":0,"refused":0,"budgetSkipped":0,"workerFailures":0}
+```
 
 ## POST /api/matches/{id}/chat
 

@@ -15,7 +15,12 @@ class AiConfiguration {
     @Bean
     AiProviderRouter aiProviders(@Value("${GROQ_MODEL:openai/gpt-oss-20b}") String groq,
                                  @Value("${GEMINI_MODEL:gemini-3.6-flash}") String gemini,
-                                 @Value("${AI_TIMEOUT_MS:4000}") int timeout) {
+                                 @Value("${AI_TIMEOUT_MS:4000}") int timeout,
+                                 @Value("${GROQ_RPM:30}") int groqRpm,
+                                 @Value("${GEMINI_RPM:15}") int geminiRpm,
+                                 @Value("${AI_CHAT_CONCURRENCY:8}") int chat,
+                                 @Value("${AI_ASK_CONCURRENCY:4}") int ask,
+                                 @Value("${AI_BACKGROUND_CONCURRENCY:2}") int background) {
         if (timeout < 1 || timeout > 15000) throw new IllegalArgumentException("Invalid AI_TIMEOUT_MS");
         var duration = Duration.ofMillis(timeout);
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(duration).build());
@@ -23,7 +28,7 @@ class AiConfiguration {
         var providers = new ArrayList<AiClient>();
         add(providers, factory, "GROQ_API_KEY", groq, true);
         add(providers, factory, "GEMINI_API_KEY", gemini, false);
-        return new AiProviderRouter(providers, timeout);
+        return new AiProviderRouter(providers, timeout, groqRpm, geminiRpm, chat, ask, background);
     }
 
     private void add(List<AiClient> clients, JdkClientHttpRequestFactory factory, String variable,

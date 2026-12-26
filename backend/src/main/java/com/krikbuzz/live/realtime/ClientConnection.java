@@ -18,6 +18,8 @@ final class ClientConnection {
     private final ObjectMapper json;
     private final TreeMap<Long, TextMessage> pending = new TreeMap<>();
     private final ArrayDeque<TextMessage> chats = new ArrayDeque<>();
+    private record Update(long after, TextMessage frame) {}
+    private final ArrayDeque<Update> updates = new ArrayDeque<>();
     private long cursor;
     private long boardAfter = -1;
     private TextMessage latestBoard;
@@ -61,6 +63,14 @@ final class ClientConnection {
         notifyAll();
     }
 
+    synchronized void offerUpdate(long after, TextMessage frame) {
+        if (closing != null) return;
+        // Recoverable via REST. Never disconnect a ball subscriber for a late annotation.
+        if (updates.size() == MAX_PENDING) updates.removeFirst();
+        updates.addLast(new Update(after, frame));
+        notifyAll();
+    }
+
     synchronized void stop(CloseStatus status) {
         if (closing == null) closing = status;
         notifyAll();
@@ -91,6 +101,9 @@ final class ClientConnection {
                     } else if (!chats.isEmpty()) {
                         seq = 0;
                         next = chats.removeFirst();
+                    } else if (!updates.isEmpty() && cursor >= updates.peek().after()) {
+                        seq = 0;
+                        next = updates.removeFirst().frame();
                     } else {
                         long remaining = nextPing - System.nanoTime();
                         if (remaining > 0) TimeUnit.NANOSECONDS.timedWait(this, remaining);

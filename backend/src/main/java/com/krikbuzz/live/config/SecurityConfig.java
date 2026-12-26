@@ -86,8 +86,10 @@ public class SecurityConfig {
             .addFilterAt(corsFilter(origins), CorsFilter.class)
             .authorizeHttpRequests(rules -> rules
                 .requestMatchers(GET, "/api/health", "/api/matches", "/api/matches/*/balls",
-                        "/api/matches/*/scorecard", "/api/matches/*/leaderboard", "/api/matches/*/chat", "/ws").permitAll()
+                        "/api/matches/*/scorecard", "/api/matches/*/leaderboard", "/api/matches/*/chat",
+                        "/api/matches/*/commentary", "/api/matches/*/innings/*/summary", "/ws").permitAll()
                 .requestMatchers(POST, "/api/auth/signup", "/api/auth/login").permitAll()
+                .requestMatchers(GET, "/api/ai/diagnostics").hasRole("ADMIN")
                 .requestMatchers(POST, "/api/matches/*/simulate").hasRole("ADMIN")
                 .requestMatchers(GET, "/api/auth/me", "/api/matches/*/predictions/me").authenticated()
                 .requestMatchers(POST, "/api/matches/*/predictions", "/api/matches/*/chat",
