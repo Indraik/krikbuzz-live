@@ -1,6 +1,9 @@
 package com.krikbuzz.live.realtime;
 
 import com.krikbuzz.live.event.BallCommittedEvent;
+import com.krikbuzz.live.event.LeaderboardChanged;
+import com.krikbuzz.live.prediction.PredictionDtos.Leaderboard;
+import com.krikbuzz.live.prediction.PredictionDtos.Entry;
 import com.krikbuzz.live.scoring.ExtraType;
 import java.io.IOException;
 import java.time.Instant;
@@ -38,6 +41,39 @@ class ClientConnectionTest {
         when(session.isOpen()).thenReturn(true);
         when(session.getAttributes()).thenReturn(Map.of("matchId", "demo"));
         return session;
+    }
+
+    @Test
+    void standingsCannotAdvanceBallCursorOrReplaceANewerReset() throws Exception {
+        var session = socket("standings");
+        var sent = new LinkedBlockingQueue<tools.jackson.databind.JsonNode>();
+        when(replay.highWater("demo")).thenReturn(Optional.of(0L));
+        doAnswer(call -> {
+            TextMessage message = call.getArgument(0);
+            sent.add(json.readTree(message.getPayload()));
+            return null;
+        }).when(session).sendMessage(any());
+        registry.register(session, "demo", 0);
+        var listener = new LeaderboardBroadcastListener(registry, json);
+        var prior = new LeaderboardChanged(1, new Leaderboard("demo", 1L,
+                List.of(new Entry(1, 3, "Fan", 10, 1, 1))));
+        listener.broadcast(prior);
+        events.broadcast(ball(1));
+        assertEquals(1, sent.poll(5, TimeUnit.SECONDS).get("seq").asInt());
+        var update = sent.poll(5, TimeUnit.SECONDS);
+        assertEquals("leaderboard", update.get("type").asString());
+        assertFalse(update.has("seq"));
+        assertEquals(10, update.get("leaderboard").get(0).get("points").asInt());
+        listener.broadcast(new LeaderboardChanged(2, new Leaderboard("demo", 2L, List.of())));
+        listener.broadcast(prior);
+        events.broadcast(ball(2));
+        assertEquals(2, sent.poll(5, TimeUnit.SECONDS).get("seq").asInt());
+        var reset = sent.poll(5, TimeUnit.SECONDS);
+        assertEquals(2, reset.get("sessionId").asInt());
+        assertTrue(reset.get("leaderboard").isEmpty());
+        listener.broadcast(prior);
+        events.broadcast(ball(3));
+        assertEquals(3, sent.poll(5, TimeUnit.SECONDS).get("seq").asInt());
     }
 
     @Test

@@ -38,14 +38,23 @@
 - [x] Real reconnect across innings and sessions, rollback silence and slow-client isolation
 - [x] 50 local clients × 20 live balls, 1,000 received with maximum latency 122 ms
 
+## Phase 6
+
+- [x] JWT-derived prediction ownership, exact bucket validation and optional session guard
+- [x] Match-row locking and physical-delivery cutoff, including wides and no-balls
+- [x] Atomic 10/3/0 settlement, partial overs, voids and restart verification
+- [x] Session-scoped personal history and deterministic public standings across both innings
+- [x] After-commit leaderboard snapshots on the existing WebSocket, isolated from ball replay
+- [x] 50 clients received matching standings and 1,000 of 1,000 ordered balls during settlement
+
 ## Competition backlog
 
-M1–M3 cover the verified backend contracts. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.
+M1–M4 cover the verified backend contracts. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.
 
 - [x] M1 — Authentication and roles
 - [x] M2 — Live feed and scoring
 - [x] M3 — WebSocket realtime and reconnect replay
-- [ ] M4 — Predictions and leaderboard
+- [x] M4 — Predictions and leaderboard
 - [ ] M5 — Fan chat, rate limiting and AI moderation
 - [ ] M6 — AI commentary and grounded Q&A
 - [ ] M7 — Responsive UI and accessibility

@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads. Phase 5 adds native WebSocket delivery and ordered replay.
+The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads. Phase 5 adds native WebSocket delivery and ordered replay. Phase 6 adds next-over predictions and live session standings.
 
 ## Authentication and authorization
 
@@ -17,9 +17,10 @@ The React application checks GET /api/health on page load and manual retry. The 
 | Public | GET /api/health, POST /api/auth/signup, POST /api/auth/login |
 | Public | GET /api/matches, GET /api/matches/*/balls, GET /api/matches/*/scorecard |
 | Public | GET /ws (native WebSocket upgrade) |
-| Public, future handlers | GET /api/matches/*/leaderboard |
+| Public | GET /api/matches/*/leaderboard |
 | Authenticated | GET /api/auth/me and all otherwise unmatched routes |
-| Authenticated, future handlers | POST /api/matches/*/predictions, POST /api/matches/*/chat, POST /api/matches/*/ask |
+| Authenticated | POST /api/matches/*/predictions, GET /api/matches/*/predictions/me |
+| Authenticated, future handlers | POST /api/matches/*/chat, POST /api/matches/*/ask |
 | ADMIN | POST /api/matches/*/simulate |
 
 Security is stateless. No form login, HTTP Basic or cookie session supplies authentication. CSRF protection is disabled for this explicit bearer-header flow. Revisit that decision if browser-managed authentication is introduced. Explicit CORS origins allow GET, POST and preflight with Authorization and Content-Type headers. Credentialed CORS is disabled. Filter and MVC failures use a numeric status and a safe message without exception details.
@@ -35,7 +36,7 @@ flowchart LR
     Health[Security and MVC health]
     API[Auth controller and JWT]
     Game[Match simulation and replay]
-    Fans[Predictions, leaderboard and chat]
+    Fans[Predictions and leaderboard]
     Socket[Native WebSocket delivery]
     AI[Asynchronous AI processing]
     Storage[Flyway and JPA]
@@ -47,14 +48,15 @@ flowchart LR
   Client --> Game
   Scheduler --> Game
   Game --> Events[After-commit events]
-  API -.-> Fans
+  API --> Fans
+  Game --> Fans
   API -.-> AI
   Game --> Storage
-  Fans -.-> Storage
+  Fans --> Storage
   Events --> Socket
   Events -.-> AI
   AI -.-> Socket
-  Fans -.-> Socket
+  Fans --> Events
   Socket -.-> Redis[(Redis Pub/Sub)]
   Socket --> Client
 ```
@@ -103,7 +105,7 @@ Overs start at **1** in both balls and predictions. delivery_number starts at 1 
 
 V4 adds matches.next_delivery_at, innings.free_hit and innings.deliveries_in_over. The Spring scheduler polls every 100 ms after its previous check. The transactional service locks the match, then reads PostgreSQL clock_timestamp() and compares it with the persisted deadline. If due it processes one delivery, setting the next deadline from the database time plus the configured interval. A second instance sees that deadline after obtaining the lock. Missed intervals do not produce a catch-up burst. Manual ADMIN advances share the write path and move the deadline forward.
 
-The first due tick starts or resumes the fixture. Team A bats first. The pure scoring engine receives lineup positions, counters, a possible target and one outcome. It rotates only on odd completed runs, then swaps ends after six legal balls. Automatic penalties never change ends. Each innings ends at 120 legal balls, ten wickets or a successful chase. The first innings opens the chase immediately with target = score + 1. A completed match retains its winner and margin or tie until the next due tick starts the following session. Both innings and the global cursor survive restarts.
+On a fresh automatic installation the scheduler opens the demo session one delivery interval before its first ball. A running session resumes without resetting its deadline. Manual simulation opens a session with its first ball if none exists. Team A bats first. The pure scoring engine receives lineup positions, counters, a possible target and one outcome. It rotates only on odd completed runs, then swaps ends after six legal balls. Automatic penalties never change ends. Each innings ends at 120 legal balls, ten wickets or a successful chase. The first innings opens the chase immediately with target = score + 1. A completed match retains its winner and margin or tie until the next due tick starts the following session. Both innings and the global cursor survive restarts.
 
 The simulator uses weighted independent trials. The ordinary distribution is 25% dots, 35% singles, 10% doubles, 1% triples, 13% fours, 6% sixes, 5% bowled, 3% wides and 2% no-balls. A no-ball grants a free hit through the next legal delivery. On a free hit the bowled outcome becomes a dot. Wides and no-balls are single penalty runs in generated play. No run-outs, byes, fielding model, toss, Super Over or other dismissal types are simulated. Eligible bowlers and all-rounders rotate in fixed batting order, at least five per side. With stable seeded lineups this prevents consecutive overs and limits each bowler to four overs. There is no lineup editing during play.
 
@@ -111,7 +113,7 @@ ScorecardService uses read-only PostgreSQL REPEATABLE READ transactions for cons
 
 ### Committed events and Phase 5
 
-SimulationService snapshots immutable BallCommittedEvent data before leaving the write transaction. A Spring transaction synchronization publishes it only in afterCommit, followed when applicable by OverCompletedEvent, InningsCompletedEvent and MatchCompletedEvent. Rollback emits nothing. The controller and replay mapper use the identical ball record. The Spring BallBroadcastListener consumes the resulting payload, serializes it once with the application's Jackson mapper and offers the shared text to a snapshot of the match's subscribers. Network writes never run on the publisher or simulator thread. A separate listener can route a future event type to the same match group. Only balls currently have ordered delivery semantics.
+SimulationService snapshots immutable BallCommittedEvent data before leaving the write transaction. A Spring transaction synchronization publishes it only in afterCommit, followed when applicable by OverCompletedEvent, InningsCompletedEvent and MatchCompletedEvent. Rollback emits nothing. The controller and replay mapper use the identical ball record. The Spring BallBroadcastListener consumes the resulting payload, serializes it once with the application's Jackson mapper and offers the shared text to a snapshot of the match's subscribers. Network writes never run on the publisher or simulator thread. A separate listener routes leaderboard snapshots to the same match group. Only balls currently have ordered delivery semantics.
 
 ### Ordered handover
 
@@ -132,11 +134,33 @@ A protocol ping is scheduled by the writer every 20 seconds. A missing pong by t
 
 Broadcasts are local to one Spring process. A second instance can commit a ball without notifying this instance. A later local ball triggers database gap recovery, but timely cross-instance delivery requires a future shared event source. Redis Pub/Sub can relay immutable committed events into the listener's match routing with the same duplicate checks. PostgreSQL remains the durable recovery source. The wire schema and cursor do not depend on Redis.
 
+## Prediction settlement
+
+PredictionService.submit locks the same persistent match row as SimulationService.advance using SELECT FOR UPDATE. After acquiring the lock it reads the latest session and active innings. A supplied sessionId must match. The authenticated JWT subject supplies the user. The database uniqueness constraint on user_id, innings_id and over_number provides the final duplicate guard, including concurrent requests.
+
+Use integer division to compute the current one-based over as legalBalls / 6 + 1. Advance to the following number when deliveries_in_over is positive or the legal count is mid-over. The physical counter increments even on a wide or no-ball and resets on completion. Over 1 is available while the innings exists with zero deliveries. After over 11 completes, over 12 is available until its first physical delivery. Once the last configured over starts there is no eligible target. Reads use REPEATABLE READ snapshots. Submission always rechecks eligibility under the write lock.
+
+On an over or innings boundary the simulator includes settlement in the delivery transaction. It sums balls.total_runs for the closing innings and over, including every extra. This value is per-delivery, unlike balls.score_after. Explicit bucket ranks are 0, 1 and 2. Points follow the absolute difference between the predicted and actual ranks.
+
+| Pick / actual | 0-5 | 6-10 | 11+ |
+| --- | ---: | ---: | ---: |
+| 0-5 | 10 | 3 | 0 |
+| 6-10 | 3 | 10 | 3 |
+| 11+ | 0 | 3 | 10 |
+
+One conditional SQL update writes points_earned and scored_at together, including zero points. V5 adds voided_at for predictions beyond a final over. Both updates require null points and null voided_at, so repeating settlement cannot score a row twice. A partial closing over counts its actual runs even if the chase ended on an extra. Unstarted later overs become VOID with null points. A crash before commit rolls back delivery, counters and results together. The existing over and innings events remain notifications, never a second scoring path.
+
+The public leaderboard aggregates settled rows for both innings of the latest match session. It sorts by points descending, correct predictions descending and user ID ascending. Session rollover switches scope without deleting records. The personal query returns all picks in that session with results computed from deliveries for scored overs. No leaderboard table, cached point totals or per-client aggregate queries are used.
+
+### Live standings
+
+When settlement changes rows, the transaction calculates a single ordered snapshot. The first ball of a session resets the displayed standings. Both use the existing after-commit publication path. The listener serializes the snapshot once and hands it to the same match subscribers. Each connection reserves one replaceable standings slot separate from its bounded ball mailbox. The writer prioritizes balls and waits for the associated ball cursor before sending a snapshot. An internal sequence barrier rejects obsolete snapshots. Leaderboard frames have no seq and never advance last_seq. On reconnect, refresh the board over HTTP because ball replay carries no standings. Events remain process-local.
+
 ## Planned modules
 
 - Future feature controllers will exchange DTOs and delegate business rules and transaction boundaries to services. Repositories will handle persistence.
-- Prediction services will settle overs. Chat services will moderate and rate-limit submissions.
-- Native WebSocket JSON delivers balls. Chat is pending. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
+- Chat services will moderate and rate-limit submissions.
+- Native WebSocket JSON delivers balls and leaderboard snapshots. Chat is pending. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
 - AI commentary and summaries will run asynchronously after score updates. Ground Q&A in stored match facts and acknowledge missing evidence. Provider errors must never delay scoring.
 - The React client will add live views, offline support, notifications and voice input in later phases.
 

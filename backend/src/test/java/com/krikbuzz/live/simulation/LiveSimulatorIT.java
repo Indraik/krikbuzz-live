@@ -16,6 +16,10 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Explicit live timing experiment. Run alone on a new disposable PostgreSQL database. */
 class LiveSimulatorIT {
     static ConfigurableApplicationContext start(boolean enabled, String... extra) {
+        return startWith(new Class<?>[]{KrikbuzzLiveApplication.class}, enabled, extra);
+    }
+
+    static ConfigurableApplicationContext startWith(Class<?>[] sources, boolean enabled, String... extra) {
         String url = System.getenv("DB_URL");
         assertTrue(url != null && url.matches("jdbc:postgresql://(localhost|127[.]0[.]0[.]1):[0-9]+/krikbuzz_test_[a-f0-9]{32}"));
         var args = new java.util.ArrayList<>(List.of("--spring.datasource.url=" + url,
@@ -24,7 +28,7 @@ class LiveSimulatorIT {
                 "--simulator.enabled=" + enabled, "--simulator.interval-ms=2500"));
         if (extra.length == 0) args.add("--krikbuzz.admin.email=");
         args.addAll(List.of(extra));
-        return SpringApplication.run(KrikbuzzLiveApplication.class, args.toArray(String[]::new));
+        return SpringApplication.run(sources, args.toArray(String[]::new));
     }
 
     @Test

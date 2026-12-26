@@ -44,7 +44,7 @@ class WebSocketIT {
         if (app != null) app.close();
     }
 
-    private static class Fan implements WebSocket.Listener {
+    private class Fan implements WebSocket.Listener {
         private final BlockingQueue<String> messages = new LinkedBlockingQueue<>();
         private final StringBuilder text = new StringBuilder();
 
@@ -52,7 +52,9 @@ class WebSocketIT {
         public CompletionStage<?> onText(WebSocket socket, CharSequence part, boolean last) {
             text.append(part);
             if (last) {
-                messages.add(text.toString());
+                if ("ball".equals(json.readTree(text.toString()).get("type").asString())) {
+                    messages.add(text.toString());
+                }
                 text.setLength(0);
             }
             socket.request(1);
@@ -119,7 +121,7 @@ class WebSocketIT {
             TextMessage message = call.getArgument(0);
             entered.countDown();
             assertTrue(release.await(5, TimeUnit.SECONDS));
-            sent.add(message.getPayload());
+            if ("ball".equals(json.readTree(message.getPayload()).get("type").asString())) sent.add(message.getPayload());
             return null;
         }).when(session).sendMessage(any());
         var handler = app.getBean(MatchWebSocketHandler.class);

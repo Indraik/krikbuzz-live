@@ -23,11 +23,15 @@ public record ApiError(int status, String message) {
     }
 
     public static void write(ServerHttpResponse response, HttpStatus status) throws IOException {
+        write(response, status, of(status));
+    }
+
+    public static void write(ServerHttpResponse response, HttpStatus status, Object body) throws IOException {
         response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
         if (status == HttpStatus.UNAUTHORIZED) {
             response.getHeaders().set("WWW-Authenticate", "Bearer");
         }
-        JSON.writeValue(response.getBody(), of(status));
+        JSON.writeValue(response.getBody(), body);
     }
 }

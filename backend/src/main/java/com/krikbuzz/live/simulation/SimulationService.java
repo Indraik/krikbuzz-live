@@ -2,6 +2,8 @@ package com.krikbuzz.live.simulation;
 
 import com.krikbuzz.live.event.*;
 import com.krikbuzz.live.match.*;
+import com.krikbuzz.live.prediction.PredictionService;
+import com.krikbuzz.live.prediction.PredictionDtos.Leaderboard;
 import com.krikbuzz.live.scoring.*;
 import com.krikbuzz.live.scoring.CricketScoringEngine.State;
 import java.sql.Timestamp;
@@ -24,21 +26,34 @@ public class SimulationService {
     private final BallRepository balls;
     private final MatchLifecycleService lifecycle;
     private final DeliveryGenerator generator;
+    private final PredictionService predictions;
     private final ApplicationEventPublisher publisher;
     private final JdbcTemplate db;
     private final long interval;
 
     public SimulationService(MatchRepository matches, BallRepository balls, MatchLifecycleService lifecycle,
-            DeliveryGenerator generator, ApplicationEventPublisher publisher, JdbcTemplate db,
+            DeliveryGenerator generator, PredictionService predictions, ApplicationEventPublisher publisher, JdbcTemplate db,
             @Value("${simulator.interval-ms}") long interval) {
         if (interval < 1) throw new IllegalArgumentException("SIMULATOR_INTERVAL_MS must be positive");
         this.matches = matches;
         this.balls = balls;
         this.lifecycle = lifecycle;
         this.generator = generator;
+        this.predictions = predictions;
         this.publisher = publisher;
         this.db = db;
         this.interval = interval;
+    }
+
+    // A fresh automatic fixture has one interval for predictions before its first delivery.
+    @Transactional
+    public void prepareDemo() {
+        var match = matches.findByIdForUpdate("demo").orElseThrow();
+        if (match.isSimulatorEnabled() && match.getLastSeq() == 0 && match.getNextDeliveryAt() == null) {
+            lifecycle.resume(match);
+            var now = db.queryForObject("select clock_timestamp()", Timestamp.class).toInstant();
+            match.setNextDeliveryAt(now.plusMillis(interval));
+        }
     }
 
     @Transactional
@@ -75,6 +90,13 @@ public class SimulationService {
         if (result.overComplete()) events.add(new OverCompletedEvent(event));
         if (result.finished()) events.add(new InningsCompletedEvent(event));
         var session = frame.getSession();
+        if (result.overComplete() || result.finished()) {
+            var changed = predictions.settle(frame, result.over(), result.finished());
+            if (changed != null) events.add(changed);
+        }
+        if (event.innings() == 1 && result.over() == 1 && result.delivery() == 1) {
+            events.add(new LeaderboardChanged(event.seq(), new Leaderboard(id, session.getId(), List.of())));
+        }
         if (session.getStatus() == PlayStatus.COMPLETED) {
             var winner = session.getWinnerTeam();
             events.add(new MatchCompletedEvent(event, winner == null ? null : winner.getId(), session.getResultDescription()));

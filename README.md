@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. Phase 5 streams committed balls over native WebSockets. See the [HTTP and WebSocket contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
+Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. Phase 5 streams committed balls over native WebSockets. Phase 6 adds predictions and live session standings. See the [HTTP and WebSocket contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
 
 ## Stack
 
@@ -40,7 +40,7 @@ The backend listens on port 8080. In another terminal run `curl.exe -i http://lo
 
 ### PostgreSQL verification
 
-Startup applies [V1 core, V2 engagement and V3 demo seed and V4 simulator state](backend/src/main/resources/db/migration) before Hibernate validates the mappings. Keep applied scripts immutable. Add a new numbered migration for each change. From another PowerShell window check the local server and database.
+Startup applies [V1 core, V2 engagement and V3 demo seed, V4 simulator state and V5 prediction voids](backend/src/main/resources/db/migration) before Hibernate validates the mappings. Keep applied scripts immutable. Add a new numbered migration for each change. From another PowerShell window check the local server and database.
 
 ```powershell
 curl.exe -i http://localhost:8080/api/health
@@ -53,7 +53,7 @@ SELECT (SELECT count(*) FROM match_sessions) AS sessions, (SELECT count(*) FROM 
 '@ | psql -X -h localhost -p 5432 -U $role -W -d krikbuzz -v ON_ERROR_STOP=1
 ```
 
-Expect HTTP 200, four successful versions and 11 players each for India and Australia. Flyway seeds one enabled 20-over T20 match named `demo` at sequence zero. With scheduling enabled, startup creates the first session and the counts grow. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
+Expect HTTP 200, five successful versions and 11 players each for India and Australia. Flyway seeds one enabled 20-over T20 match named `demo` at sequence zero. With scheduling enabled, startup creates the first session and the counts grow. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
 
 For automated verification use a **separate, new test database**. In a fresh PowerShell terminal from the project root run the following with a local role that can create databases. The integration tests supply isolated keys and credentials, start Spring Boot on random loopback ports, validate migrations and seed data, take a match lock and exercise the HTTP APIs. AuthIT inserts test accounts. Its guard requires a loopback JDBC URL and the generated test database name below. The SQL constraint checks roll back their rows. Identity counters may advance. The test database remains available for inspection.
 
@@ -99,6 +99,24 @@ See [match APIs](docs/API.md) for JSON, [architecture](ARCHITECTURE.md#continuou
 .\mvnw.cmd "-Dtest=LiveSimulatorIT" test
 ```
 
+### Next-over predictions
+
+After signing in, run the following before clearing the PowerShell session variable in the authentication example. The personal endpoint identifies the eligible over. Submitting the session ID protects against a stale page after rollover.
+
+```powershell
+$match = 'http://localhost:8080/api/matches/demo'
+$headers = @{ Authorization = "Bearer $($session.token)" }
+$mine = Invoke-RestMethod "$match/predictions/me" -Headers $headers
+if ($mine.canPredict) {
+    $pick = @{ innings = $mine.innings; over = $mine.eligibleOver; bucket = '6-10'; sessionId = $mine.sessionId }
+    Invoke-RestMethod "$match/predictions" -Method Post -Headers $headers -ContentType 'application/json' -Body ($pick | ConvertTo-Json)
+}
+Invoke-RestMethod "$match/leaderboard"
+Remove-Variable headers
+```
+
+Choose 0-5, 6-10 or 11+. A wide or no-ball locks the over immediately. Refresh predictions/me on a 409. Exact predictions earn 10 points, adjacent picks 3 and opposite picks 0. Partial final overs use runs actually scored. Never-started overs are void. Standings combine both innings and reset each session. See [API examples](docs/API.md#post-apimatchesidpredictions) and [all nine scores](ARCHITECTURE.md#prediction-settlement).
+
 ### Native live feed
 
 Read the current scorecard and open a native browser WebSocket using its lastSeq. This example assumes a same-origin HTTPS deployment or the Vite development proxy.
@@ -110,7 +128,7 @@ const socket = new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&sinc
 socket.onmessage = event => console.log(JSON.parse(event.data))
 ```
 
-Reconnect using the last sequence actually applied. The server replays subsequent deliveries before continuing live. Omit since for full history. Spectators need no JWT. Production origins use CORS_ALLOWED_ORIGINS. Terminate TLS at the server or a WebSocket-capable reverse proxy and forward the HTTP upgrade. Use one backend instance until shared fan-out is implemented. See [ordering and limits](ARCHITECTURE.md#ordered-handover) and [repeatable tests](tests/README.md).
+Handle messages by type. Only ball messages change the cursor. Replace standings on leaderboard messages and refresh the REST leaderboard on reconnect. Reconnect using the last sequence actually applied. The server replays subsequent deliveries before continuing live. Omit since for full history. Spectators need no JWT. Production origins use CORS_ALLOWED_ORIGINS. Terminate TLS at the server or a WebSocket-capable reverse proxy and forward the HTTP upgrade. Use one backend instance until shared fan-out is implemented. See [ordering and limits](ARCHITECTURE.md#ordered-handover) and [repeatable tests](tests/README.md).
 
 ### Frontend
 
@@ -190,7 +208,8 @@ Run `.\mvnw.cmd clean test` from backend without PostgreSQL. Run `npm.cmd run bu
 - [x] Backend authentication and FAN/ADMIN role enforcement
 - [x] Continuous T20 simulation, live scoring, REST replay and scorecard
 - [x] Native WebSocket fan-out, ordered replay and reconnect on one backend instance
-- [ ] Predictions, leaderboard, moderated chat and Redis scaling
+- [x] Next-over predictions and live session leaderboard
+- [ ] Moderated chat and Redis scaling
 - [ ] AI commentary, grounded Q&A and innings summaries
 - [ ] Offline PWA, wicket notifications and voice questions
 
@@ -221,3 +240,9 @@ On an isolated PostgreSQL 18.1 cluster, the first 20 automatic deliveries produc
 A same-host Node.js test observed 50 real native WebSocket clients over 20 automatic deliveries each. All 1,000 deliveries matched REST replay. Latency from pre-insert timestamp through receipt averaged 37.059 ms, p95 was 117 ms and the maximum was 122 ms. The reconnect test resumed at 24, recovered 25–27 and stayed live through 30. These are local measurements. See [test details](tests/README.md#phase-5-measurements).
 
 Phase 5 used OpenAI Codex to implement the Spring WebSocket handler, PostgreSQL replay, per-client writers, automated tests, Node load harness and protocol documentation. No runtime AI integration was added.
+
+### Phase 6 verification
+
+The isolated PostgreSQL scenarios verified concurrent duplicate submissions, a no-ball that won the row-lock race, transactional rollback, settlement retries, user history through restart, all ranking tie-breakers and session rollover. With prediction settlement during the Node benchmark, 50 clients received identical standings and all 1,000 balls matched REST. The mean was 48.593 ms, p95 was 116 ms and the maximum was 201 ms. See [test commands and results](tests/README.md#phase-6-verification).
+
+Phase 6 used OpenAI Codex to implement prediction locking, the V5 void marker, transactional scoring, session standings, WebSocket integration and tests, and to document the contracts and local measurements. Prediction outcomes are calculated from persisted deliveries. No runtime AI service is involved.

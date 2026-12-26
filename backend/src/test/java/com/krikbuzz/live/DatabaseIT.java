@@ -28,7 +28,7 @@ class DatabaseIT {
                 "--simulator.enabled=false", "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR")) {
             var flyway = app.getBean(Flyway.class);
             flyway.validate();
-            assertEquals(4, flyway.info().applied().length);
+            assertEquals(5, flyway.info().applied().length);
             assertEquals(2, app.getBean(TeamRepository.class).count());
             assertEquals(22, app.getBean(PlayerRepository.class).count());
             var matches = app.getBean(MatchRepository.class);

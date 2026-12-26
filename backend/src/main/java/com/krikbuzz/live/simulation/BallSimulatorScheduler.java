@@ -15,6 +15,11 @@ public class BallSimulatorScheduler {
         this.service = service;
     }
 
+    @jakarta.annotation.PostConstruct
+    void initialize() {
+        service.prepareDemo();
+    }
+
     // Poll the shared deadline more frequently than the delivery interval.
     @Scheduled(fixedDelay = 100)
     public void tick() {

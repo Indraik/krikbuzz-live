@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // Node 22.19+, no dependencies. Use an HTTP(S) base URL with a running demo simulator.
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const base = new URL(process.argv[2] ?? 'http://localhost:8080')
+const predict = process.argv.includes('--predict')
+let predictor
 const reconnect = process.argv.includes('--reconnect')
 const count = 50
 const deliveries = 20
@@ -40,6 +43,12 @@ function connect(since) {
     const arrival = Date.now()
     try {
       const ball = JSON.parse(event.data)
+      if (ball.type === 'leaderboard') {
+        assert.equal(ball.matchId, 'demo')
+        assert.ok(Array.isArray(ball.leaderboard) && !('seq' in ball))
+        client.board = ball
+        return
+      }
       const latency = arrival - Date.parse(ball.timestamp)
       if (ball.type !== 'ball' || ball.matchId !== 'demo' || !Number.isSafeInteger(ball.seq)
           || !Number.isFinite(latency)) throw new Error('Invalid payload')
@@ -59,6 +68,33 @@ function close(client) {
   client.socket.close(1000)
 }
 
+// Explicit opt-in for isolated local databases. The normal remote harness remains read-only.
+async function submitPrediction() {
+  assert.ok(['127.0.0.1', 'localhost'].includes(base.hostname))
+  async function post(path, body, token) {
+    const headers = { 'Content-Type': 'application/json' }
+    if (token) headers.Authorization = 'Bearer ' + token
+    const response = await fetch(new URL('/api/' + path, base), {
+      method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(10000)
+    })
+    assert.equal(response.status, 201, path)
+    return response.json()
+  }
+  const fan = await post('auth/signup', {
+    name: 'Load test', email: randomUUID() + '@example.invalid', password: randomUUID()
+  })
+  predictor = fan.user.id
+  const response = await fetch(new URL('/api/matches/demo/predictions/me', base), {
+    headers: { Authorization: 'Bearer ' + fan.token }
+  })
+  assert.equal(response.status, 200)
+  const state = await response.json()
+  assert.ok(state.canPredict)
+  await post('matches/demo/predictions', {
+    sessionId: state.sessionId, innings: state.innings, over: state.eligibleOver, bucket: '6-10'
+  }, fan.token)
+}
+
 async function load() {
   const initial = (await get('scorecard')).lastSeq
   for (let i = 0; i < count; i++) connect(initial)
@@ -66,6 +102,7 @@ async function load() {
   // Skip handshake-time catch-up when measuring latency, but validate its order too.
   const start = (await get('scorecard')).lastSeq
   const end = start + deliveries
+  if (predict) await submitPrediction()
   let failure
   try {
     await until(() => clients.every(c => c.cursor >= end))
@@ -96,6 +133,16 @@ async function load() {
     minMs: samples[0], avgMs: samples.reduce((sum, n) => sum + n, 0) / samples.length,
     p50Ms: quantile(.50), p95Ms: quantile(.95), p99Ms: quantile(.99), maxMs: samples.at(-1),
     over1000Ms: samples.filter(n => n > 1000).length
+  }
+  if (predict) {
+    const board = await get('leaderboard')
+    assert.ok(board.leaderboard.some(row => row.userId === predictor && row.totalPredictions === 1))
+    result.leaderboardMatches = clients.filter(c => {
+      if (!c.board) return false
+      assert.deepEqual(c.board, { type: 'leaderboard', ...board })
+      return true
+    }).length
+    assert.equal(result.leaderboardMatches, count)
   }
   console.log('LOAD ' + JSON.stringify(result))
   if (failure) throw failure

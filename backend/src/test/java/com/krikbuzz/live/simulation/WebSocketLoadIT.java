@@ -11,7 +11,7 @@ class WebSocketLoadIT {
     void liveFanOutAndReconnect() throws Exception {
         try (var app = LiveSimulatorIT.start(true)) {
             String base = "http://127.0.0.1:" + app.getEnvironment().getRequiredProperty("local.server.port");
-            runNode(base, "--load");
+            runNode(base, "--predict");
             runNode(base, "--reconnect");
         }
     }

@@ -48,6 +48,13 @@ public class Prediction {
     @Column(name = "scored_at")
     private Instant scoredAt;
 
+    @Column(name = "voided_at")
+    private Instant voidedAt;
+
+    public Instant getVoidedAt() {
+        return voidedAt;
+    }
+
     public Long getId() {
         return id;
     }

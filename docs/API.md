@@ -1,10 +1,10 @@
 # Match HTTP and native WebSocket APIs
 
-Use the backend on port 8080 or the Vite /api proxy. All examples describe the same illustrative first delivery. IDs and timestamps vary. Responses use JSON. The three GET routes are public. Unknown match IDs return 404. Only the POST requires an ADMIN bearer token. Public spectators can also subscribe via native WebSocket.
+Use the backend on port 8080 or the Vite /api proxy. Examples use illustrative IDs and timestamps. Responses use JSON. Match summaries, ball replay, scorecards and leaderboards are public. Personal predictions and submissions require a bearer token. Only manual simulation requires ADMIN. Unknown match IDs return 404. Public spectators can also subscribe via native WebSocket.
 
 ## WebSocket /ws?matchId=demo&since=100
 
-Connect locally to `ws://localhost:8080/ws?matchId=demo&since=100`. In deployment use `wss://<host>/ws?matchId=demo&since=100` through a TLS endpoint forwarding WebSocket upgrades. No token, subscription message, STOMP framing or subprotocol is needed. The server sends one JSON **text frame per ball**, with the same fields, values and types as one element of the REST balls array. There is no wrapper, initial snapshot or replay-complete frame.
+Connect locally to `ws://localhost:8080/ws?matchId=demo&since=100`. In deployment use `wss://<host>/ws?matchId=demo&since=100` through a TLS endpoint forwarding WebSocket upgrades. No token, subscription message, STOMP framing or subprotocol is needed. The server sends one JSON **text frame per ball**, with the same fields, values and types as one element of the REST balls array. Leaderboard snapshots share this connection. Dispatch on type before reading seq. There is no initial snapshot or replay-complete frame.
 
 | Query parameter | Rules |
 | --- | --- |
@@ -45,6 +45,123 @@ Example first server message with since=0
 For initial display fetch the scorecard, render it and subscribe with its lastSeq. Apply each contiguous seq once and advance your local cursor only after applying the message. On disconnect reconnect with the last applied seq and bounded retry backoff. Do not reset at innings or session changes. The server replays missed balls before live balls. A current cursor waits quietly for the next delivery. A fresh snapshot is appropriate if the cursor is ahead or local state is lost.
 
 This is a read-only feed. Do not send application messages. WebSocket control frames handle ping/pong. A slow or failed connection can close and must reconnect for replay. The timestamp is generated in UTC immediately before database insertion, **before commit**. Only committed deliveries are sent. See [verification and timing](../tests/README.md).
+
+## POST /api/matches/{id}/predictions
+
+Use `Authorization: Bearer <token>` and `Content-Type: application/json`. Both FAN and ADMIN are eligible. The authenticated subject supplies the user. Required JSON fields are integer innings (1 or 2), integer over (1 through the match quota) and bucket (exact string 0-5, 6-10 or 11+). The only optional field is sessionId, a positive integer. Include it from the latest snapshot to prevent a delayed submission landing in another session. Additional fields such as userId and pointsEarned are rejected.
+
+```json
+{"innings":1,"over":12,"bucket":"6-10"}
+```
+
+The session-aware form is also valid.
+
+```json
+{"innings":1,"over":12,"bucket":"6-10","sessionId":1}
+```
+
+HTTP 201 returns the saved prediction.
+
+```json
+{
+  "id": 51,
+  "matchId": "demo",
+  "sessionId": 1,
+  "innings": 1,
+  "over": 12,
+  "bucket": "6-10",
+  "pointsEarned": null,
+  "status": "PENDING"
+}
+```
+
+Only the next unstarted over in the active innings is available. Before the first delivery this is over 1. During over 11 and immediately after its sixth legal ball this is over 12. Any first physical delivery locks its over, including a wide or no-ball. During over 20 of a T20 there is no next over. Each user gets one immutable submission per innings and over.
+
+## GET /api/matches/{id}/predictions/me
+
+Send the bearer token without a request body. HTTP 200 returns that user's latest-session view. The example shows one settled prediction and the pick for the eligible over.
+
+```json
+{
+  "matchId": "demo",
+  "sessionId": 1,
+  "innings": 1,
+  "eligibleOver": 12,
+  "canPredict": false,
+  "currentPrediction": {
+    "id": 51, "innings": 1, "over": 12, "bucket": "6-10",
+    "actualRuns": null, "actualBucket": null, "pointsEarned": null, "status": "PENDING"
+  },
+  "totalPoints": 10,
+  "history": [
+    {
+      "id": 50, "innings": 1, "over": 10, "bucket": "11+",
+      "actualRuns": 13, "actualBucket": "11+", "pointsEarned": 10, "status": "SCORED"
+    },
+    {
+      "id": 51, "innings": 1, "over": 12, "bucket": "6-10",
+      "actualRuns": null, "actualBucket": null, "pointsEarned": null, "status": "PENDING"
+    }
+  ]
+}
+```
+
+History is ordered by innings then over and includes both innings in this session. currentPrediction is the matching history row for eligibleOver or null. A locked pick remains in history until it settles. canPredict is true exactly when there is an eligible over with no pick yet. eligibleOver is null when none is available. Without a session, sessionId and innings are null, history is empty and totalPoints is zero. A completed session remains visible until the next session starts.
+
+PENDING and VOID rows have null actualRuns, actualBucket and pointsEarned. SCORED rows have integer actualRuns, an actualBucket string and 0, 3 or 10 points. A started partial final over counts using all its actual runs. Unstarted future overs become VOID. See the [scoring matrix](../ARCHITECTURE.md#prediction-settlement).
+
+## GET /api/matches/{id}/leaderboard
+
+Public GET with no body. HTTP 200 returns standings for the latest session, combining both innings. Only scored predictions count, including zero-point results. Rank starts at 1, ordered by points descending, then exact predictions descending, then userId ascending. A new session has an empty array. Before any session, sessionId is null.
+
+```json
+{
+  "matchId": "demo",
+  "sessionId": 1,
+  "leaderboard": [
+    {"rank":1,"userId":5,"name":"Indra","points":10,"correctPredictions":1,"totalPredictions":1}
+  ]
+}
+```
+
+## WebSocket leaderboard snapshots
+
+Use the existing /ws socket. A settlement that changes predictions publishes the complete updated standings after commit. A new session's first ball triggers an empty reset. The only extra field compared with REST is type.
+
+```json
+{
+  "type": "leaderboard",
+  "matchId": "demo",
+  "sessionId": 1,
+  "leaderboard": [
+    {"rank":1,"userId":5,"name":"Indra","points":10,"correctPredictions":1,"totalPredictions":1}
+  ]
+}
+```
+
+```json
+{"type":"leaderboard","matchId":"demo","sessionId":2,"leaderboard":[]}
+```
+
+Replace the complete board for the matching session. Never increment the ball cursor on a leaderboard message. Snapshots can supersede unsent older snapshots. They are not part of ball replay. Fetch the REST leaderboard on initial connection and reconnect, and ignore stale sessions. Refresh predictions/me for private outcomes.
+
+## Prediction and leaderboard errors
+
+```json
+{"status":409,"code":"OVER_LOCKED","message":"This over has already started."}
+```
+
+| HTTP | code | Meaning |
+| --- | --- | --- |
+| 400 | INVALID_PREDICTION | Malformed request, wrong field types, unsupported bucket or number outside limits |
+| 401 | AUTH_REQUIRED | Missing or invalid bearer credentials for a private prediction API |
+| 404 | MATCH_NOT_FOUND | Unknown match |
+| 409 | NO_ACTIVE_SESSION | No running session |
+| 409 | STALE_SESSION | Supplied sessionId differs from current session |
+| 409 | WRONG_INNINGS | Requested innings is inactive |
+| 409 | OVER_LOCKED | Over has started or completed |
+| 409 | FUTURE_OVER | Over is later than the next available one |
+| 409 | DUPLICATE_PREDICTION | The user already picked this eligible over |
 
 ## GET /api/matches
 

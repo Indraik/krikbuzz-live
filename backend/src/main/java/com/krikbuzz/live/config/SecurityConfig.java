@@ -66,8 +66,15 @@ public class SecurityConfig {
         var converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(roles);
 
-        AuthenticationEntryPoint unauthorized = (req, res, ex) ->
-                ApiError.write(new ServletServerHttpResponse(res), HttpStatus.UNAUTHORIZED);
+        AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
+            var response = new ServletServerHttpResponse(res);
+            if (req.getRequestURI().matches(".*/matches/[^/]+/predictions(/me)?")) {
+                ApiError.write(response, HttpStatus.UNAUTHORIZED, java.util.Map.of(
+                        "status", 401, "code", "AUTH_REQUIRED", "message", "Sign in to access predictions."));
+            } else {
+                ApiError.write(response, HttpStatus.UNAUTHORIZED);
+            }
+        };
         AccessDeniedHandler forbidden = (req, res, ex) ->
                 ApiError.write(new ServletServerHttpResponse(res), HttpStatus.FORBIDDEN);
         return http
@@ -81,7 +88,7 @@ public class SecurityConfig {
                         "/api/matches/*/scorecard", "/api/matches/*/leaderboard", "/ws").permitAll()
                 .requestMatchers(POST, "/api/auth/signup", "/api/auth/login").permitAll()
                 .requestMatchers(POST, "/api/matches/*/simulate").hasRole("ADMIN")
-                .requestMatchers(GET, "/api/auth/me").authenticated()
+                .requestMatchers(GET, "/api/auth/me", "/api/matches/*/predictions/me").authenticated()
                 .requestMatchers(POST, "/api/matches/*/predictions", "/api/matches/*/chat",
                         "/api/matches/*/ask").authenticated()
                 .anyRequest().authenticated())

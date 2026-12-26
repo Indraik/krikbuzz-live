@@ -15,11 +15,6 @@ public class PredictionBucketConverter implements AttributeConverter<PredictionB
         if (label == null) {
             return null;
         }
-        for (PredictionBucket bucket : PredictionBucket.values()) {
-            if (bucket.label().equals(label)) {
-                return bucket;
-            }
-        }
-        throw new IllegalArgumentException("Invalid prediction bucket");
+        return PredictionBucket.parse(label);
     }
 }

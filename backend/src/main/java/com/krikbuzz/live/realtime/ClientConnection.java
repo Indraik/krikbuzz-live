@@ -17,6 +17,8 @@ final class ClientConnection {
     private final ObjectMapper json;
     private final TreeMap<Long, TextMessage> pending = new TreeMap<>();
     private long cursor;
+    private long boardAfter = -1;
+    private TextMessage latestBoard;
     private volatile CloseStatus closing;
     private volatile boolean awaitingPong;
     private long nextPing = System.nanoTime() + PING_INTERVAL;
@@ -36,6 +38,14 @@ final class ClientConnection {
             return;
         }
         pending.put(seq, message);
+        notifyAll();
+    }
+
+    // A standings snapshot supersedes older snapshots. It never consumes a ball slot or cursor.
+    synchronized void offerLeaderboard(long afterBall, TextMessage message) {
+        if (closing != null || afterBall <= boardAfter) return;
+        boardAfter = afterBall;
+        latestBoard = message;
         notifyAll();
     }
 
@@ -59,13 +69,22 @@ final class ClientConnection {
                 synchronized (this) {
                     // An empty mailbox is the replay/live boundary. Offer and wait share this lock.
                     if (closing != null) break;
-                    if (pending.isEmpty()) {
+                    if (!pending.isEmpty()) {
+                        seq = pending.firstKey();
+                        next = pending.get(seq);
+                    } else if (latestBoard != null && cursor >= boardAfter) {
+                        seq = 0; // Local discriminator, never sent on the wire.
+                        next = latestBoard;
+                        latestBoard = null;
+                    } else {
                         long remaining = nextPing - System.nanoTime();
                         if (remaining > 0) TimeUnit.NANOSECONDS.timedWait(this, remaining);
                         continue;
                     }
-                    seq = pending.firstKey();
-                    next = pending.get(seq);
+                }
+                if (seq == 0) {
+                    send(next);
+                    continue;
                 }
                 if (seq > cursor + 1) catchUp(seq - 1);
                 deliver(seq, next);

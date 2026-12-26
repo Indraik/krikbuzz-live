@@ -15,7 +15,7 @@ For opt-in integration suites, use local PostgreSQL with createdb and psql on PA
 cd backend
 $env:DB_USERNAME = Read-Host 'PostgreSQL test role'
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PostgreSQL test password' -AsSecureString)).Password
-foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'WebSocketLoadIT')) {
+foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'WebSocketLoadIT')) {
     $db = 'krikbuzz_test_' + [guid]::NewGuid().ToString('N')
     createdb -h localhost -p 5432 -U $env:DB_USERNAME -W $db
     if ($LASTEXITCODE) { throw 'Could not create isolated database' }
@@ -29,7 +29,7 @@ foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'We
 }
 ```
 
-LiveSimulatorIT enables automatic scheduling and verifies restart. WebSocketIT drives the transactional service on demand. WebSocketLoadIT runs the real simulator and launches both Node modes on an ephemeral local port. Allow several minutes for the full suite. Database and rollback tests run locally only.
+LiveSimulatorIT enables automatic scheduling and verifies restart. WebSocketIT drives the transactional service on demand. PredictionIT uses a test-only delivery generator to force illegal deliveries, ties, lock races, partial overs, a restart and rollover. WebSocketLoadIT runs the real simulator, submits an isolated prediction and launches load and reconnect checks on an ephemeral local port. Allow several minutes for the full suite. Database and rollback tests run locally only.
 
 ## Live verification against a running URL
 
@@ -49,6 +49,12 @@ node tests/load/websocket.mjs $origin --reconnect
 ```
 
 No frontend dependencies or access tokens are required. The load script reads lastSeq before opening the 50 sockets, then reads a fresh baseline after every socket has opened. It checks ordering from the original cursor, measures the next 20 live deliveries per client and compares each payload to REST replay. Missing, duplicate, out-of-order, mismatched or late messages, unexpected disconnects, negative latencies and timeouts fail the run. The reconnect mode receives three balls, disconnects, waits for at least three missed deliveries and checks catch-up plus three further deliveries against REST.
+
+## Phase 6 verification
+
+Use WebSocketLoadIT above for a repeatable prediction-enabled test. For a fresh disposable local backend with the simulator enabled, the equivalent Node command from the repository root is `node tests/load/websocket.mjs http://127.0.0.1:8080 --predict`. It creates a temporary FAN account in the test database, submits the next eligible pick, and compares the resulting leaderboard on every socket with REST. Do not use this mode on an existing user database. The ordinary load and reconnect commands remain read-only. They distinguish leaderboard snapshots from sequenced ball messages.
+
+On one local backend, all 50 leaderboard snapshots matched REST. Measured ball sequences 2–21 produced 1,000 of 1,000 expected deliveries with zero gaps, duplicates, out-of-order arrivals, disconnects, errors, payload mismatches or latencies above 1,000 ms. Latency from the pre-insert timestamp to receipt was 13 ms minimum, 48.593 ms mean, 46 ms p50, 116 ms p95, 182 ms p99 and 201 ms maximum. The reconnect run matched nine balls through sequence 30 including replay of 25–27.
 
 ## Phase 5 measurements
 
