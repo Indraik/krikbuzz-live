@@ -1,6 +1,7 @@
 package com.krikbuzz.live.realtime;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import org.springframework.web.socket.*;
@@ -16,6 +17,7 @@ final class ClientConnection {
     private final ReplayService replay;
     private final ObjectMapper json;
     private final TreeMap<Long, TextMessage> pending = new TreeMap<>();
+    private final ArrayDeque<TextMessage> chats = new ArrayDeque<>();
     private long cursor;
     private long boardAfter = -1;
     private TextMessage latestBoard;
@@ -49,6 +51,16 @@ final class ClientConnection {
         notifyAll();
     }
 
+    synchronized void offerChat(TextMessage message) {
+        if (closing != null) return;
+        if (chats.size() >= MAX_PENDING) {
+            stop(CloseStatus.SESSION_NOT_RELIABLE);
+            return;
+        }
+        chats.addLast(message);
+        notifyAll();
+    }
+
     synchronized void stop(CloseStatus status) {
         if (closing == null) closing = status;
         notifyAll();
@@ -76,6 +88,9 @@ final class ClientConnection {
                         seq = 0; // Local discriminator, never sent on the wire.
                         next = latestBoard;
                         latestBoard = null;
+                    } else if (!chats.isEmpty()) {
+                        seq = 0;
+                        next = chats.removeFirst();
                     } else {
                         long remaining = nextPing - System.nanoTime();
                         if (remaining > 0) TimeUnit.NANOSECONDS.timedWait(this, remaining);

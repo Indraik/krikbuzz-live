@@ -15,7 +15,7 @@ For opt-in integration suites, use local PostgreSQL with createdb and psql on PA
 cd backend
 $env:DB_USERNAME = Read-Host 'PostgreSQL test role'
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PostgreSQL test password' -AsSecureString)).Password
-foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'WebSocketLoadIT')) {
+foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'ChatIT', 'WebSocketLoadIT')) {
     $db = 'krikbuzz_test_' + [guid]::NewGuid().ToString('N')
     createdb -h localhost -p 5432 -U $env:DB_USERNAME -W $db
     if ($LASTEXITCODE) { throw 'Could not create isolated database' }
@@ -30,6 +30,13 @@ foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'We
 ```
 
 LiveSimulatorIT enables automatic scheduling and verifies restart. WebSocketIT drives the transactional service on demand. PredictionIT uses a test-only delivery generator to force illegal deliveries, ties, lock races, partial overs, a restart and rollover. WebSocketLoadIT runs the real simulator, submits an isolated prediction and launches load and reconnect checks on an ephemeral local port. Allow several minutes for the full suite. Database and rollback tests run locally only.
+
+## Phase 7 verification
+
+- **Database-independent** — AiProviderTest uses Spring mock HTTP responses for Groq success and quota fallback to Gemini. A blocked test double exercises the caller deadline. ChatModerationTest checks invalid output, injection, local blocking and outages. SlidingWindowLimiterTest uses a controlled clock and 100 concurrent requests.
+- **PostgreSQL** — ChatIT starts the real app with a test provider router, signs up fans, checks authentication, Unicode, validation, 422, 429, 503, persistence, ordered pages and a native WebSocket. Use the fresh database loop above.
+- **WebSocket** — WebSocketLoadIT supplies a test provider and runs the local Node harness with --predict --chat. This mode writes test accounts, predictions and ten chat posts. Use only on an isolated test server. The default standalone harness remains read-only. The Phase 7 run observed 500/500 chat deliveries, 50/50 leaderboard matches and 1,000/1,000 ordered balls at sequences 2–21. Mean latency was 72.068 ms, p95 275 ms and maximum 302 ms. No disconnects, errors, duplicates, missing balls or REST mismatches occurred. Reconnect resumed at 24, replayed through 27 and continued through 30. All nine frames matched REST.
+- **Real providers** — No runtime keys were present. No live provider calls were made. For a live smoke check, configure one provider at a time, restart the backend against a disposable database, sign up and follow the README chat example. Check that benign discussion returns 201, appears in GET and arrives over /ws. Check rejection of a targeted insult outside the local phrase filter. Verify 422 with no row or frame. Use synthetic text and keep credentials and response bodies out of logs. Live inference can incur charges and classifications can vary.
 
 ## Live verification against a running URL
 

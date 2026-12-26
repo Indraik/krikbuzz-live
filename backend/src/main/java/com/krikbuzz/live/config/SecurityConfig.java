@@ -46,6 +46,7 @@ public class SecurityConfig {
         cors.setAllowedOrigins(allowed);
         cors.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        cors.setExposedHeaders(List.of("Retry-After"));
         cors.setAllowCredentials(false);
         var filter = new CorsFilter(request -> cors);
         filter.setCorsProcessor(new DefaultCorsProcessor() {
@@ -85,7 +86,7 @@ public class SecurityConfig {
             .addFilterAt(corsFilter(origins), CorsFilter.class)
             .authorizeHttpRequests(rules -> rules
                 .requestMatchers(GET, "/api/health", "/api/matches", "/api/matches/*/balls",
-                        "/api/matches/*/scorecard", "/api/matches/*/leaderboard", "/ws").permitAll()
+                        "/api/matches/*/scorecard", "/api/matches/*/leaderboard", "/api/matches/*/chat", "/ws").permitAll()
                 .requestMatchers(POST, "/api/auth/signup", "/api/auth/login").permitAll()
                 .requestMatchers(POST, "/api/matches/*/simulate").hasRole("ADMIN")
                 .requestMatchers(GET, "/api/auth/me", "/api/matches/*/predictions/me").authenticated()

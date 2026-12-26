@@ -1,10 +1,10 @@
 # Match HTTP and native WebSocket APIs
 
-Use the backend on port 8080 or the Vite /api proxy. Examples use illustrative IDs and timestamps. Responses use JSON. Match summaries, ball replay, scorecards and leaderboards are public. Personal predictions and submissions require a bearer token. Only manual simulation requires ADMIN. Unknown match IDs return 404. Public spectators can also subscribe via native WebSocket.
+Use the backend on port 8080 or the Vite /api proxy. Examples use illustrative IDs and timestamps. Responses use JSON. Match summaries, ball replay, scorecards, chat history and leaderboards are public. Personal predictions and submissions require a bearer token. Only manual simulation requires ADMIN. Unknown match IDs return 404. Public spectators can also subscribe via native WebSocket.
 
 ## WebSocket /ws?matchId=demo&since=100
 
-Connect locally to `ws://localhost:8080/ws?matchId=demo&since=100`. In deployment use `wss://<host>/ws?matchId=demo&since=100` through a TLS endpoint forwarding WebSocket upgrades. No token, subscription message, STOMP framing or subprotocol is needed. The server sends one JSON **text frame per ball**, with the same fields, values and types as one element of the REST balls array. Leaderboard snapshots share this connection. Dispatch on type before reading seq. There is no initial snapshot or replay-complete frame.
+Connect locally to `ws://localhost:8080/ws?matchId=demo&since=100`. In deployment use `wss://<host>/ws?matchId=demo&since=100` through a TLS endpoint forwarding WebSocket upgrades. No token, subscription message, STOMP framing or subprotocol is needed. The server sends one JSON **text frame per ball**, with the same fields, values and types as one element of the REST balls array. Chat and leaderboard snapshots share this connection. Dispatch on type before reading seq. There is no initial snapshot or replay-complete frame.
 
 | Query parameter | Rules |
 | --- | --- |
@@ -162,6 +162,55 @@ Replace the complete board for the matching session. Never increment the ball cu
 | 409 | OVER_LOCKED | Over has started or completed |
 | 409 | FUTURE_OVER | Over is later than the next available one |
 | 409 | DUPLICATE_PREDICTION | The user already picked this eligible over |
+
+## POST /api/matches/{id}/chat
+
+Send Authorization: Bearer <token> and Content-Type: application/json. Only text is accepted. The JWT subject identifies the author. Names come from the account. Use 1–500 Unicode code points, at least one visible character, single line, no controls or directional overrides. The JSON body is limited to 8192 bytes. English, Tamil and Tanglish are supported.
+
+```json
+{"text":"What a fantastic six!"}
+```
+
+HTTP 201 returns the committed message.
+
+```json
+{"id":101,"matchId":"demo","userId":7,"name":"Indra","text":"What a fantastic six!","createdAt":"2026-12-26T14:30:00Z"}
+```
+
+## GET /api/matches/{id}/chat
+
+Public. GET /api/matches/demo/chat?limit=50 returns HTTP 200. Limit is 1–100, default 50. Fetch the preceding page with ?limit=50&before=101 using the oldest displayed message ID. The optional positive 64-bit cursor must belong to this match. The server selects strictly earlier (createdAt, id) pairs, newest first, then reverses the page. History spans sessions.
+
+```json
+{"matchId":"demo","messages":[{"id":101,"matchId":"demo","userId":7,"name":"Indra","text":"What a fantastic six!","createdAt":"2026-12-26T14:30:00Z"}]}
+```
+
+An empty page returns `{"matchId":"demo","messages":[]}`. After commit, subscribed fans including the sender receive this frame on /ws.
+
+```json
+{"type":"chat","matchId":"demo","message":{"id":101,"userId":7,"name":"Indra","text":"What a fantastic six!","createdAt":"2026-12-26T14:30:00Z"}}
+```
+
+Subscribe before fetching history, merge by message id, sort by createdAt then id, and render all text and names as plain text. On reconnect fetch recent pages until they overlap local history. Chat never changes since or seq. An HTTP timeout can occur after commit. Check history before resending.
+
+### Chat errors
+
+Errors have numeric status and string message. HTTP 429 also has an integer retryAfterSeconds equal to the Retry-After header in seconds.
+
+| HTTP | message | Handling |
+| --- | --- | --- |
+| 400 | Invalid request | Check JSON, text, limit or cursor |
+| 401 | Invalid credentials | Supply a valid bearer token |
+| 404 | Resource not found | Check match ID |
+| 422 | Message rejected by moderation | Revise the message |
+| 429 | Too many requests | Wait for the indicated interval |
+| 503 | Moderation temporarily unavailable | Retry later |
+
+```json
+{"status":429,"message":"Too many requests","retryAfterSeconds":3}
+```
+
+Five attempts per user and match in ten rolling seconds. Invalid content, blocks and moderation failures consume attempts. Rate-limited attempts do not extend the window. Only approved content is stored and published. See [moderation and privacy](../ARCHITECTURE.md#fan-chat).
 
 ## GET /api/matches
 

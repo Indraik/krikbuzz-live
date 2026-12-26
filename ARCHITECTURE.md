@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads. Phase 5 adds native WebSocket delivery and ordered replay. Phase 6 adds next-over predictions and live session standings.
+The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads. Phase 5 adds native WebSocket delivery and ordered replay. Phase 6 adds next-over predictions and live session standings. Phase 7 adds moderated fan chat.
 
 ## Authentication and authorization
 
@@ -20,7 +20,9 @@ The React application checks GET /api/health on page load and manual retry. The 
 | Public | GET /api/matches/*/leaderboard |
 | Authenticated | GET /api/auth/me and all otherwise unmatched routes |
 | Authenticated | POST /api/matches/*/predictions, GET /api/matches/*/predictions/me |
-| Authenticated, future handlers | POST /api/matches/*/chat, POST /api/matches/*/ask |
+| Public | GET /api/matches/*/chat |
+| Authenticated | POST /api/matches/*/chat |
+| Authenticated, planned | POST /api/matches/*/ask |
 | ADMIN | POST /api/matches/*/simulate |
 
 Security is stateless. No form login, HTTP Basic or cookie session supplies authentication. CSRF protection is disabled for this explicit bearer-header flow. Revisit that decision if browser-managed authentication is introduced. Explicit CORS origins allow GET, POST and preflight with Authorization and Content-Type headers. Credentialed CORS is disabled. Filter and MVC failures use a numeric status and a safe message without exception details.
@@ -38,7 +40,7 @@ flowchart LR
     Game[Match simulation and replay]
     Fans[Predictions and leaderboard]
     Socket[Native WebSocket delivery]
-    AI[Asynchronous AI processing]
+    AI[JSON AI providers]
     Storage[Flyway and JPA]
   end
   Storage --> PG[(PostgreSQL)]
@@ -50,7 +52,10 @@ flowchart LR
   Game --> Events[After-commit events]
   API --> Fans
   Game --> Fans
-  API -.-> AI
+  Client --> Chat[Chat admission and moderation]
+  Chat --> AI
+  Chat --> Storage
+  Chat --> Events
   Game --> Storage
   Fans --> Storage
   Events --> Socket
@@ -98,7 +103,7 @@ Overs start at **1** in both balls and predictions. delivery_number starts at 1 
 
 - A unique lower(email) index matches the repository lookup. Accounts store only BCrypt hashes. Subscription endpoints are unique. Keep endpoint, p256dh, auth and password hashes out of DTOs and logs.
 - One prediction per (user_id, innings_id, over_number) is enforced by its unique index. Buckets are exactly 0-5, 6-10 and 11+. Unscored points and scored_at are both NULL. Settled points are 0, 3 or 10. Partial indexes cover pending predictions by innings and over, and scored rows by innings and user including points. Sum predictions for standings. There is no leaderboard table.
-- Store only approved chat messages of 1–500 characters. Future moderation runs before insertion. Recent history uses match_id then descending created_at and id to break ties.
+- Store only approved chat messages of 1–500 characters. Moderation runs before insertion. Recent history uses match_id then descending created_at and id to break ties.
 - Unique ball_id limits commentary to one row per ball. Unique innings_id limits summaries to one per innings with three required highlights. Sources distinguish GENERATED, CACHED_AI and FALLBACK.
 
 ## Continuous simulation
@@ -156,11 +161,22 @@ The public leaderboard aggregates settled rows for both innings of the latest ma
 
 When settlement changes rows, the transaction calculates a single ordered snapshot. The first ball of a session resets the displayed standings. Both use the existing after-commit publication path. The listener serializes the snapshot once and hands it to the same match subscribers. Each connection reserves one replaceable standings slot separate from its bounded ball mailbox. The writer prioritizes balls and waits for the associated ball cursor before sending a snapshot. An internal sequence barrier rejects obsolete snapshots. Leaderboard frames have no seq and never advance last_seq. On reconnect, refresh the board over HTTP because ball replay carries no standings. Events remain process-local.
 
+## Fan chat
+
+Security authenticates writes. ChatRateLimiter admits attempts before body parsing and provider work. The local implementation synchronizes a linked map keyed by JWT user ID and match ID. Each deque holds at most five admitted timestamps in (now − 10 seconds, now]. At capacity the oldest timestamp gives the next admission time, rounded up to seconds. Rejection leaves the window unchanged. Each admission moves its key to the tail. Each lookup removes fully expired keys from the head and prunes the selected window. With 50,000 active keys, new keys receive 429 until a slot expires. Idle entries are reclaimed on the next lookup. The clock is injectable. Restarts clear limits and each JVM counts independently. A shared atomic limiter would be required across replicas.
+
+The service rejects invalid input and checks match existence before AI. A small normalized phrase check blocks explicit abuse, threats and common instruction overrides. It never grants approval. The model receives a separate policy and a JSON object containing only text. Providers may process even rejected content. Avoid personal data in messages and keep HTTP body, header and SQL bind tracing off. Approved text, author ID and display name are public and retained in PostgreSQL. No retention job exists.
+
+The policy permits normal cricket conversation, disagreement, rivalry and performance criticism across English, Tamil and Tanglish. It blocks targeted abuse, harassment, hateful attacks, threats, sexual harassment, severe insults and instruction manipulation. Both providers use JSON mode. Only ALLOW with SAFE or BLOCK with a recognized violation is valid. Duplicate fields, extra fields, mismatches, incomplete generations and trailing data fail validation. A valid block ends processing. Classification is probabilistic and can miss abuse or reject legitimate discussion.
+
+Spring RestClient sends at most one request per configured provider, Groq then Gemini. A missing key skips that provider. Invalid decisions, timeouts and request failures allow fallback. A dedicated pool admits eight simultaneous calls without queueing. Each has a network timeout and a caller deadline. With two providers the caller waits up to roughly twice AI_TIMEOUT_MS. Saturation, disabled AI or no valid decision fails closed with 503. No simulator, socket writer or database transaction waits on AI.
+
+A short transaction resolves the author, inserts into V2 chat_messages and registers the immutable result for an AFTER_COMMIT listener. On rollback no frame is sent. Each match subscriber has a separate 256-frame FIFO behind pending balls and eligible standings. Overflow closes a slow socket for recovery. Concurrent commits can notify in different orders. History uses chat_recent and the stable ID tie-breaker. Clients merge POST, WebSocket and history by ID. Chat survives session rollover, has no delivery sequence and uses REST for recovery after disconnect or process failure.
+
 ## Planned modules
 
 - Future feature controllers will exchange DTOs and delegate business rules and transaction boundaries to services. Repositories will handle persistence.
-- Chat services will moderate and rate-limit submissions.
-- Native WebSocket JSON delivers balls and leaderboard snapshots. Chat is pending. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
+- Native WebSocket JSON delivers balls, chat and leaderboard snapshots. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
 - AI commentary and summaries will run asynchronously after score updates. Ground Q&A in stored match facts and acknowledge missing evidence. Provider errors must never delay scoring.
 - The React client will add live views, offline support, notifications and voice input in later phases.
 

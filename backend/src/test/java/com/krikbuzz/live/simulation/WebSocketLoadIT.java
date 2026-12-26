@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class WebSocketLoadIT {
     @Test
     void liveFanOutAndReconnect() throws Exception {
-        try (var app = LiveSimulatorIT.start(true)) {
+        try (var app = ChatIT.start(true)) {
             String base = "http://127.0.0.1:" + app.getEnvironment().getRequiredProperty("local.server.port");
             runNode(base, "--predict");
             runNode(base, "--reconnect");
@@ -17,7 +17,7 @@ class WebSocketLoadIT {
     }
 
     private void runNode(String base, String mode) throws InterruptedException, IOException {
-        var process = new ProcessBuilder("node", "../tests/load/websocket.mjs", base, mode)
+        var process = new ProcessBuilder("node", "../tests/load/websocket.mjs", base, mode, "--chat")
                 .redirectErrorStream(true).start();
         try {
             assertTrue(process.waitFor(180, TimeUnit.SECONDS), "Node test timed out");

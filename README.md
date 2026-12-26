@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. Phase 5 streams committed balls over native WebSockets. Phase 6 adds predictions and live session standings. See the [HTTP and WebSocket contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
+Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. Phase 5 streams committed balls over native WebSockets. Phase 6 adds predictions and live session standings. Phase 7 adds persistent moderated chat. See the [HTTP and WebSocket contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
 
 ## Stack
 
@@ -117,6 +117,25 @@ Remove-Variable headers
 
 Choose 0-5, 6-10 or 11+. A wide or no-ball locks the over immediately. Refresh predictions/me on a 409. Exact predictions earn 10 points, adjacent picks 3 and opposite picks 0. Partial final overs use runs actually scored. Never-started overs are void. Standings combine both innings and reset each session. See [API examples](docs/API.md#post-apimatchesidpredictions) and [all nine scores](ARCHITECTURE.md#prediction-settlement).
 
+### Fan chat
+
+Set one or both provider keys in the backend process before startup. For example, use this in the same terminal as the database and JWT setup.
+
+```powershell
+$env:GROQ_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Groq key' -AsSecureString)).Password
+$env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Gemini key' -AsSecureString)).Password
+```
+
+Chat history is public. Sign in to post. Only use non-sensitive text. Groq receives the message for moderation and Gemini may receive it on fallback. Approved posts identify the author publicly. With a session from the authentication example, try the following in a separate terminal.
+
+```powershell
+$chat = 'http://localhost:8080/api/matches/demo/chat'
+Invoke-RestMethod $chat -Method Post -Headers @{ Authorization = "Bearer $($session.token)" } -ContentType 'application/json' -Body '{"text":"What a fantastic six!"}'
+Invoke-RestMethod "$($chat)?limit=50"
+```
+
+A local filter rejects obvious violations before AI. Groq uses [Chat Completions JSON mode](https://console.groq.com/docs/structured-outputs) with a [production model](https://console.groq.com/docs/models). Gemini uses [generateContent](https://ai.google.dev/api/generate-content) with [Gemini Flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash). Select models compatible with these JSON formats. The server accepts only validated approvals. Rejection returns 422. Missing keys, disabled AI or exhausted providers leave history and scoring available and return 503 for messages that require AI. The sixth attempt in a rolling ten seconds per user and match returns 429 with Retry-After. See [chat contracts](docs/API.md#post-apimatchesidchat) and [privacy and limits](ARCHITECTURE.md#fan-chat).
+
 ### Native live feed
 
 Read the current scorecard and open a native browser WebSocket using its lastSeq. This example assumes a same-origin HTTPS deployment or the Vite development proxy.
@@ -128,7 +147,7 @@ const socket = new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&sinc
 socket.onmessage = event => console.log(JSON.parse(event.data))
 ```
 
-Handle messages by type. Only ball messages change the cursor. Replace standings on leaderboard messages and refresh the REST leaderboard on reconnect. Reconnect using the last sequence actually applied. The server replays subsequent deliveries before continuing live. Omit since for full history. Spectators need no JWT. Production origins use CORS_ALLOWED_ORIGINS. Terminate TLS at the server or a WebSocket-capable reverse proxy and forward the HTTP upgrade. Use one backend instance until shared fan-out is implemented. See [ordering and limits](ARCHITECTURE.md#ordered-handover) and [repeatable tests](tests/README.md).
+Handle messages by type. Only ball messages change the cursor. Merge chat frames and REST history by message ID on connection and reconnect. Replace standings on leaderboard messages and refresh the REST leaderboard on reconnect. Reconnect using the last sequence actually applied. The server replays subsequent deliveries before continuing live. Omit since for full history. Spectators need no JWT. Production origins use CORS_ALLOWED_ORIGINS. Terminate TLS at the server or a WebSocket-capable reverse proxy and forward the HTTP upgrade. Use one backend instance until shared fan-out is implemented. See [ordering and limits](ARCHITECTURE.md#ordered-handover) and [repeatable tests](tests/README.md).
 
 ### Frontend
 
@@ -157,8 +176,12 @@ Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api
 | ADMIN_PASSWORD | Optional bootstrap password, same policy as signup |
 | ADMIN_NAME | Optional bootstrap display name |
 | CORS_ALLOWED_ORIGINS | Comma-separated exact origins, default http://localhost:5173 |
-| GEMINI_API_KEY | Reserved for AI |
-| GROQ_API_KEY | Reserved for AI |
+| GROQ_API_KEY | Primary backend moderation key |
+| GROQ_MODEL | Default openai/gpt-oss-20b |
+| GEMINI_API_KEY | Fallback backend key, also usable alone |
+| GEMINI_MODEL | Default gemini-3.6-flash |
+| AI_MODERATION_ENABLED | Default true. False prevents AI calls and approvals |
+| AI_TIMEOUT_MS | Per provider, 1–15000 ms, default 4000 |
 | REDIS_URL | Reserved for Pub/Sub |
 
 Leave reserved values empty. Keep secrets out of the frontend, including all VITE_ variables.
@@ -209,7 +232,8 @@ Run `.\mvnw.cmd clean test` from backend without PostgreSQL. Run `npm.cmd run bu
 - [x] Continuous T20 simulation, live scoring, REST replay and scorecard
 - [x] Native WebSocket fan-out, ordered replay and reconnect on one backend instance
 - [x] Next-over predictions and live session leaderboard
-- [ ] Moderated chat and Redis scaling
+- [x] Moderated backend chat, public history and rolling rate limits (mock provider verification)
+- [ ] Redis scaling
 - [ ] AI commentary, grounded Q&A and innings summaries
 - [ ] Offline PWA, wicket notifications and voice questions
 
@@ -246,3 +270,7 @@ Phase 5 used OpenAI Codex to implement the Spring WebSocket handler, PostgreSQL 
 The isolated PostgreSQL scenarios verified concurrent duplicate submissions, a no-ball that won the row-lock race, transactional rollback, settlement retries, user history through restart, all ranking tie-breakers and session rollover. With prediction settlement during the Node benchmark, 50 clients received identical standings and all 1,000 balls matched REST. The mean was 48.593 ms, p95 was 116 ms and the maximum was 201 ms. See [test commands and results](tests/README.md#phase-6-verification).
 
 Phase 6 used OpenAI Codex to implement prediction locking, the V5 void marker, transactional scoring, session standings, WebSocket integration and tests, and to document the contracts and local measurements. Prediction outcomes are calculated from persisted deliveries. No runtime AI service is involved.
+
+### Phase 7 verification and AI usage log
+
+OpenAI Codex implemented chat admission, history, moderation adapters, after-commit delivery, tests and documentation. Runtime AI is limited to chat moderation. Automated verification used mock HTTP responses and test doubles. Neither provider key was present, so no live inference was verified. On isolated PostgreSQL, 50 local clients received 500 chat frames, matching standings and 1,000 ordered balls with a maximum ball latency of 302 ms. See [verification details](tests/README.md#phase-7-verification).

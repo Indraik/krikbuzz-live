@@ -6,6 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const base = new URL(process.argv[2] ?? 'http://localhost:8080')
 const predict = process.argv.includes('--predict')
+const chat = process.argv.includes('--chat') && predict
+let sendChat
 let predictor
 const reconnect = process.argv.includes('--reconnect')
 const count = 50
@@ -34,7 +36,7 @@ function connect(since) {
   const url = new URL('/ws?matchId=demo&since=' + since, base)
   url.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
   const socket = new WebSocket(url)
-  const client = { socket, messages: new Map(), cursor: since, closing: false, opened: false }
+  const client = { socket, chats: new Map(), messages: new Map(), cursor: since, closing: false, opened: false }
   clients.push(client)
   socket.onopen = () => { client.opened = true }
   socket.onclose = () => { if (!client.closing) unexpectedCloses++ }
@@ -43,6 +45,13 @@ function connect(since) {
     const arrival = Date.now()
     try {
       const ball = JSON.parse(event.data)
+      if (ball.type === 'chat') {
+        assert.equal(ball.matchId, 'demo')
+        assert.ok(!('seq' in ball) && Number.isSafeInteger(ball.message.id))
+        if (client.chats.has(ball.message.id)) duplicates++
+        client.chats.set(ball.message.id, ball.message)
+        return
+      }
       if (ball.type === 'leaderboard') {
         assert.equal(ball.matchId, 'demo')
         assert.ok(Array.isArray(ball.leaderboard) && !('seq' in ball))
@@ -83,6 +92,7 @@ async function submitPrediction() {
   const fan = await post('auth/signup', {
     name: 'Load test', email: randomUUID() + '@example.invalid', password: randomUUID()
   })
+  sendChat = i => post('matches/demo/chat', { text: 'Nice shot ' + i }, fan.token)
   predictor = fan.user.id
   const response = await fetch(new URL('/api/matches/demo/predictions/me', base), {
     headers: { Authorization: 'Bearer ' + fan.token }
@@ -103,6 +113,17 @@ async function load() {
   const start = (await get('scorecard')).lastSeq
   const end = start + deliveries
   if (predict) await submitPrediction()
+  const sent = []
+  if (chat) {
+    for (let i = 0; i < 10; i++) {
+      await until(() => clients.every(c => c.cursor >= start + 2 * i))
+      const { matchId, ...message } = await sendChat(i)
+      assert.equal(matchId, 'demo')
+      sent.push(message)
+    }
+    await until(() => clients.every(c => c.chats.size >= sent.length))
+    for (const client of clients) assert.deepEqual([...client.chats.values()], sent)
+  }
   let failure
   try {
     await until(() => clients.every(c => c.cursor >= end))
@@ -128,6 +149,7 @@ async function load() {
   const expected = count * deliveries
   const result = {
     clients: clients.filter(c => c.opened).length, firstSeq: start + 1, lastSeq: end,
+    chatDeliveries: sent.length * count,
     expected, actual: samples.length, missing: expected - samples.length, duplicates,
     outOfOrder, unexpectedCloses, errors, mismatches,
     minMs: samples[0], avgMs: samples.reduce((sum, n) => sum + n, 0) / samples.length,

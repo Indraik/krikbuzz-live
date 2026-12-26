@@ -47,15 +47,24 @@
 - [x] After-commit leaderboard snapshots on the existing WebSocket, isolated from ball replay
 - [x] 50 clients received matching standings and 1,000 of 1,000 ordered balls during settlement
 
+## Phase 7
+
+- [x] Authenticated chat writes, public keyset history and Unicode validation
+- [x] Five attempts per rolling ten seconds per user and match with Retry-After
+- [x] Local blocks, Groq primary, Gemini fallback and strict fail-closed decisions
+- [x] Mock provider checks, isolated PostgreSQL persistence and rejection tests
+- [x] After-commit chat on 50 sockets with standings and 1,000 ordered balls
+- [ ] Verify live provider behavior when backend keys are available
+
 ## Competition backlog
 
-M1–M4 cover the verified backend contracts. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.
+M1–M5 cover backend contracts. M5 verification used mocked providers. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.
 
 - [x] M1 — Authentication and roles
 - [x] M2 — Live feed and scoring
 - [x] M3 — WebSocket realtime and reconnect replay
 - [x] M4 — Predictions and leaderboard
-- [ ] M5 — Fan chat, rate limiting and AI moderation
+- [x] M5 — Fan chat, rate limiting and AI moderation
 - [ ] M6 — AI commentary and grounded Q&A
 - [ ] M7 — Responsive UI and accessibility
 - [ ] G1 — Redis Pub/Sub across two instances
