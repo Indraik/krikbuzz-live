@@ -1,0 +1,176 @@
+import { Activity, ClipboardList, MessageCircle, Sparkles, Target } from 'lucide-react'
+import { useState } from 'react'
+import { AskMatchPanel } from '../features/ask/AskMatchPanel'
+import { FanChatPanel } from '../features/chat/FanChatPanel'
+import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
+import { BallByBallFeed } from '../features/match/BallByBallFeed'
+import { CurrentMatchup } from '../features/match/CurrentMatchup'
+import { MatchScoreboard } from '../features/match/MatchScoreboard'
+import { ScorecardTable } from '../features/match/ScorecardTable'
+import { PredictionPanel } from '../features/predictions/PredictionPanel'
+import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useAuthStore } from '../stores/authStore'
+import { useDevPreviewStore } from '../stores/devPreviewStore'
+
+type MobileTab = 'live' | 'scorecard' | 'predictions' | 'chat' | 'ask'
+
+const MOBILE_TABS: { id: MobileTab; label: string; icon: typeof Activity }[] = [
+  { id: 'live', label: 'Live', icon: Activity },
+  { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
+  { id: 'predictions', label: 'Predict', icon: Target },
+  { id: 'chat', label: 'Chat', icon: MessageCircle },
+  { id: 'ask', label: 'Ask AI', icon: Sparkles },
+]
+
+export function MatchCentrePage() {
+  useDocumentTitle('Live Match')
+  const [activeTab, setActiveTab] = useState<MobileTab>('live')
+
+  const authStatus = useAuthStore((s) => s.status)
+  const isAuthenticated = authStatus === 'authenticated'
+
+  const previewEnabled = useDevPreviewStore((s) => s.enabled)
+  const previewData = useDevPreviewStore((s) => s.data)
+  const selectPreviewBucket = useDevPreviewStore((s) => s.selectPreviewBucket)
+
+  const isPreview = import.meta.env.DEV && previewEnabled && previewData !== null
+  const match = isPreview ? previewData.match : null
+  const scorecards = isPreview ? previewData.scorecards : []
+  const leaderboard = isPreview ? previewData.leaderboard : []
+  const chatMessages = isPreview ? previewData.chatMessages : []
+  const predictionInfo = isPreview ? previewData.prediction : null
+
+  return (
+    <div className="space-y-4 lg:space-y-5">
+      {/* Desktop 2-column Match Centre | Mobile stacked scoreboard + tabs */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5 items-start">
+        {/* Main Column */}
+        <div className="lg:col-span-8 space-y-4 min-w-0">
+          <MatchScoreboard match={match} isPreview={isPreview} />
+
+          {/* Mobile Tab Bar */}
+          <div
+            role="tablist"
+            aria-label="Match sections"
+            className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+          >
+            {MOBILE_TABS.map(({ id, label, icon: Icon }) => {
+              const active = activeTab === id
+              return (
+                <button
+                  key={id}
+                  id={`tab-${id}`}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  aria-controls={`panel-${id}`}
+                  onClick={() => setActiveTab(id)}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Icon size={15} aria-hidden />
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Mobile Active Tab Panel */}
+          <div className="lg:hidden space-y-4">
+            {activeTab === 'live' && (
+              <div id="panel-live" role="tabpanel" aria-labelledby="tab-live" className="space-y-4">
+                <CurrentMatchup
+                  batters={match?.currentBatters ?? []}
+                  bowler={match?.currentBowler ?? null}
+                />
+                <BallByBallFeed balls={match?.recentBalls ?? []} />
+              </div>
+            )}
+            {activeTab === 'scorecard' && (
+              <div id="panel-scorecard" role="tabpanel" aria-labelledby="tab-scorecard">
+                <ScorecardTable scorecards={scorecards} />
+              </div>
+            )}
+            {activeTab === 'predictions' && (
+              <div
+                id="panel-predictions"
+                role="tabpanel"
+                aria-labelledby="tab-predictions"
+                className="space-y-4"
+              >
+                <PredictionPanel
+                  inningsNumber={predictionInfo?.inningsNumber ?? null}
+                  overNumber={predictionInfo?.overNumber ?? null}
+                  existingPrediction={predictionInfo?.existing ?? null}
+                  isAuthenticated={isPreview ? true : isAuthenticated}
+                  isAvailable={isPreview}
+                  isPreview={isPreview}
+                  onSubmit={isPreview ? (bucket) => selectPreviewBucket(bucket) : undefined}
+                />
+                <LeaderboardPanel entries={leaderboard} compact limit={5} />
+              </div>
+            )}
+            {activeTab === 'chat' && (
+              <div id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
+                <FanChatPanel
+                  messages={chatMessages}
+                  isAuthenticated={isAuthenticated}
+                  isAvailable={false}
+                />
+              </div>
+            )}
+            {activeTab === 'ask' && (
+              <div id="panel-ask" role="tabpanel" aria-labelledby="tab-ask">
+                <AskMatchPanel
+                  isAuthenticated={isAuthenticated}
+                  isAvailable={false}
+                  answer={isPreview ? previewData.sampleAsk : null}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Main Feed */}
+          <div className="hidden lg:block space-y-4">
+            <CurrentMatchup
+              batters={match?.currentBatters ?? []}
+              bowler={match?.currentBowler ?? null}
+            />
+            <BallByBallFeed balls={match?.recentBalls ?? []} />
+          </div>
+        </div>
+
+        {/* Desktop Interactive Sidebar */}
+        <aside
+          aria-label="Predictions, standings, chat and AI"
+          className="hidden lg:flex lg:col-span-4 flex-col gap-4 min-w-0"
+        >
+          <PredictionPanel
+            inningsNumber={predictionInfo?.inningsNumber ?? null}
+            overNumber={predictionInfo?.overNumber ?? null}
+            existingPrediction={predictionInfo?.existing ?? null}
+            isAuthenticated={isPreview ? true : isAuthenticated}
+            isAvailable={isPreview}
+            isPreview={isPreview}
+            onSubmit={isPreview ? (bucket) => selectPreviewBucket(bucket) : undefined}
+            compact
+          />
+          <LeaderboardPanel entries={leaderboard} compact limit={5} />
+          <FanChatPanel
+            messages={chatMessages}
+            isAuthenticated={isAuthenticated}
+            isAvailable={false}
+          />
+          <AskMatchPanel
+            isAuthenticated={isAuthenticated}
+            isAvailable={false}
+            answer={isPreview ? previewData.sampleAsk : null}
+          />
+        </aside>
+      </div>
+    </div>
+  )
+}
