@@ -43,6 +43,12 @@ public class Match {
     @Column(name = "last_seq", nullable = false)
     private long lastSeq;
 
+    @Column(name = "next_delivery_at")
+    private Instant nextDeliveryAt;
+
+    public Instant getNextDeliveryAt() { return nextDeliveryAt; }
+    public void setNextDeliveryAt(Instant value) { nextDeliveryAt = value; }
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;

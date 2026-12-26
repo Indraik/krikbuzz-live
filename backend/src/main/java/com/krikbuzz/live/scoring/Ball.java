@@ -14,7 +14,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
-import org.hibernate.annotations.CreationTimestamp;
+import jakarta.persistence.PrePersist;
+import java.time.temporal.ChronoUnit;
 
 @Entity
 @Table(name = "balls")
@@ -89,7 +90,11 @@ public class Ball {
     @Column(name = "wickets_after", nullable = false)
     private int wicketsAfter;
 
-    @CreationTimestamp
+    @PrePersist
+    void timestamp() {
+        createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

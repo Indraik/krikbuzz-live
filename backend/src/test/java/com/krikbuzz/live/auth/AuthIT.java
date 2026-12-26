@@ -38,7 +38,7 @@ class AuthIT {
         assertTrue(url != null && url.matches("jdbc:postgresql://(localhost|127[.]0[.]0[.]1):[0-9]+/krikbuzz_test_[a-f0-9]{32}"),
                 "Use an isolated local krikbuzz_test_<32 hex digits> database");
         app = SpringApplication.run(KrikbuzzLiveApplication.class,
-                "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR",
+                "--simulator.enabled=false", "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR",
                 "--spring.datasource.url=" + url, "--krikbuzz.jwt.secret=" + TestKey.key(),
                 "--krikbuzz.admin.email=" + ADMIN, "--krikbuzz.admin.password=" + adminPassword,
                 "--krikbuzz.admin.name=Bootstrap");

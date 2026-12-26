@@ -78,7 +78,7 @@ public class SecurityConfig {
             .addFilterAt(corsFilter(origins), CorsFilter.class)
             .authorizeHttpRequests(rules -> rules
                 .requestMatchers(GET, "/api/health", "/api/matches", "/api/matches/*/balls",
-                        "/api/matches/*/leaderboard", "/ws").permitAll()
+                        "/api/matches/*/scorecard", "/api/matches/*/leaderboard", "/ws").permitAll()
                 .requestMatchers(POST, "/api/auth/signup", "/api/auth/login").permitAll()
                 .requestMatchers(POST, "/api/matches/*/simulate").hasRole("ADMIN")
                 .requestMatchers(GET, "/api/auth/me").authenticated()

@@ -13,6 +13,9 @@ spring:
     enabled: true
 server:
   port: 8080
+simulator:
+  enabled: ${SIMULATOR_ENABLED:true}
+  interval-ms: ${SIMULATOR_INTERVAL_MS:2500}
 krikbuzz:
   jwt:
     secret: ${JWT_SECRET:}

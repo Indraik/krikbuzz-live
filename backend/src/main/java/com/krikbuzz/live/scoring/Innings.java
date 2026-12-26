@@ -56,6 +56,17 @@ public class Innings {
     @Column(name = "legal_balls", nullable = false)
     private int legalBalls;
 
+    @Column(name = "free_hit", nullable = false)
+    private boolean freeHit;
+
+    @Column(name = "deliveries_in_over", nullable = false)
+    private int deliveriesInOver;
+
+    public boolean isFreeHit() { return freeHit; }
+    public void setFreeHit(boolean value) { freeHit = value; }
+    public int getDeliveriesInOver() { return deliveriesInOver; }
+    public void setDeliveriesInOver(int value) { deliveriesInOver = value; }
+
     @Column(name = "target")
     private Integer target;
 

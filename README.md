@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 3 provides backend signup, login and current-user APIs. The UI remains a connectivity page. Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
+Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. See the [match API contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
 
 ## Stack
 
@@ -40,7 +40,7 @@ The backend listens on port 8080. In another terminal run `curl.exe -i http://lo
 
 ### PostgreSQL verification
 
-Startup applies [V1 core, V2 engagement and V3 demo seed](backend/src/main/resources/db/migration) before Hibernate validates the mappings. Keep applied scripts immutable. Add a new numbered migration for each change. From another PowerShell window check the local server and database.
+Startup applies [V1 core, V2 engagement and V3 demo seed and V4 simulator state](backend/src/main/resources/db/migration) before Hibernate validates the mappings. Keep applied scripts immutable. Add a new numbered migration for each change. From another PowerShell window check the local server and database.
 
 ```powershell
 curl.exe -i http://localhost:8080/api/health
@@ -53,7 +53,7 @@ SELECT (SELECT count(*) FROM match_sessions) AS sessions, (SELECT count(*) FROM 
 '@ | psql -X -h localhost -p 5432 -U $role -W -d krikbuzz -v ON_ERROR_STOP=1
 ```
 
-Expect HTTP 200, three successful versions and 11 players each for India and Australia. A fresh installation has one enabled 20-over T20 match named `demo`, sequence zero and no sessions or balls. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
+Expect HTTP 200, four successful versions and 11 players each for India and Australia. Flyway seeds one enabled 20-over T20 match named `demo` at sequence zero. With scheduling enabled, startup creates the first session and the counts grow. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
 
 For automated verification use a **separate, new test database**. In a fresh PowerShell terminal from the project root run the following with a local role that can create databases. The integration tests supply isolated keys and credentials, start Spring Boot on random loopback ports, validate migrations and seed data, take a match lock and exercise the HTTP APIs. AuthIT inserts test accounts. Its guard requires a loopback JDBC URL and the generated test database name below. The SQL constraint checks roll back their rows. Identity counters may advance. The test database remains available for inspection.
 
@@ -68,6 +68,35 @@ $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PostgreSQ
 .\mvnw.cmd "-Dtest=DatabaseIT,AuthIT" test
 if ($LASTEXITCODE) { throw 'Database integration check failed' }
 psql -X -h localhost -p 5432 -U $env:DB_USERNAME -W -d $db -v ON_ERROR_STOP=1 -f ..\tests\constraints.sql
+```
+
+### Live T20 simulator
+
+The scheduler starts automatically and resumes the latest running demo session. Every committed delivery advances lastSeq, including wides and no-balls. Leave SIMULATOR_ENABLED at its default for live use. Set it to false before startup for manual-only development. An ADMIN can still submit a bodyless POST to /api/matches/demo/simulate. The database fixture must be enabled. No API stops the simulator.
+
+```powershell
+$env:SIMULATOR_ENABLED = 'true'
+$env:SIMULATOR_INTERVAL_MS = '2500'
+# Start the backend with the database and JWT settings above.
+.\mvnw.cmd spring-boot:run
+```
+
+In another terminal fetch a consistent snapshot and then replay from its cursor.
+
+```powershell
+$base = 'http://localhost:8080/api/matches'
+Invoke-RestMethod $base
+$card = Invoke-RestMethod "$base/demo/scorecard"
+Start-Sleep -Seconds 3
+Invoke-RestMethod "$base/demo/balls?since=$($card.lastSeq)"
+```
+
+See [match APIs](docs/API.md) for JSON, [architecture](ARCHITECTURE.md#continuous-simulation) for rules and limitations. Normal unit and integration tests disable scheduling or omit the scheduler entirely. Use a separate fresh test database for **each** command below, following the generated database name and environment setup above. The first exercises transactional and HTTP behavior including two accelerated cycles. The second explicitly opts into a real-time run and restart, which takes at least 48 seconds plus startup time.
+
+```powershell
+.\mvnw.cmd "-Dtest=SimulationIT" test
+# Repeat the isolated database setup before the next command.
+.\mvnw.cmd "-Dtest=LiveSimulatorIT" test
 ```
 
 ### Frontend
@@ -89,6 +118,8 @@ Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api
 | DB_URL | Required PostgreSQL JDBC URL |
 | DB_USERNAME | Required database role |
 | DB_PASSWORD | Required local database password |
+| SIMULATOR_ENABLED | Automatic demo scheduling, default true |
+| SIMULATOR_INTERVAL_MS | Positive delivery interval in milliseconds, default 2500 |
 | JWT_SECRET | Required standard Base64 encoding of at least 32 cryptographically random bytes |
 | JWT_EXPIRATION_SECONDS | Optional positive integer, default 86400 (24 hours) |
 | ADMIN_EMAIL | Optional bootstrap account email |
@@ -144,7 +175,8 @@ Run `.\mvnw.cmd clean test` from backend without PostgreSQL. Run `npm.cmd run bu
 - [x] Responsive connectivity page with loading, retry and light/dark themes
 - [x] PostgreSQL schema, Flyway migrations, JPA repositories and demo fixture
 - [x] Backend authentication and FAN/ADMIN role enforcement
-- [ ] Simulation, live delivery, replay and scoreboard
+- [x] Continuous T20 simulation, live scoring, REST replay and scorecard
+- [ ] Native WebSocket delivery and reconnect
 - [ ] Predictions, leaderboard, moderated chat and Redis scaling
 - [ ] AI commentary, grounded Q&A and innings summaries
 - [ ] Offline PWA, wicket notifications and voice questions
@@ -155,7 +187,7 @@ See [TASKS.md](TASKS.md) for tracking and [ARCHITECTURE.md](ARCHITECTURE.md) for
 
 Register a local FAN or use the optional admin bootstrap above. No shared test credentials are published.
 
-Phase 3 verification passed 14 database-independent tests and five integration tests on isolated PostgreSQL 18.1, plus the rollback SQL checks. The simulation authorization probe exists only in MVC tests.
+Phase 3 verification passed 14 database-independent tests and five integration tests on isolated PostgreSQL 18.1, plus the rollback SQL checks. Phase 4 adds the real ADMIN operation and tests it over HTTP.
 
 ## AI usage log
 
@@ -164,3 +196,9 @@ Phase 1 used OpenAI Codex to invoke Spring Initializr and create-vite, adapt the
 Phase 2 used OpenAI Codex to design migrations and illustrative lineups, implement persistence mappings and repositories, write and run unit, startup and SQL checks against an isolated PostgreSQL instance, and update the architecture and competition checklist. No runtime AI features were added.
 
 Phase 3 used OpenAI Codex to implement and test Spring Security JWT authentication, role enforcement, account creation, admin provisioning and sanitized errors, investigate Maven metadata warnings and update documentation. No runtime AI calls were added.
+
+Phase 4 used OpenAI Codex for scoring rules, migration V4, transactional scheduling, match DTOs, REST APIs, after-commit events, tests and documentation. Match outcomes are simulated locally with weighted random generation. No runtime AI or WebSocket transport is involved.
+
+### Phase 4 verification
+
+On an isolated PostgreSQL 18.1 cluster, the first 20 automatic deliveries produced 23/1 from 19 legal balls. The 19 measured intervals ranged from 2305 to 2621 ms and averaged 2546.8 ms. The restarted process continued session 1 at sequence 22 after sequence 21 committed during shutdown. A separate accelerated run completed games at sequences 246 and 495 and entered a third session. Outcomes vary with random generation.

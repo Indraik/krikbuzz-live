@@ -22,12 +22,20 @@
 - [x] Optional insert-only administrator bootstrap
 - [x] MVC security tests and HTTP verification on isolated PostgreSQL
 
+## Phase 4
+
+- [x] V4 persisted scheduler deadline, over progress and free-hit state
+- [x] Deterministic T20 scoring, lineup rotation, session transitions and continuous demo scheduler
+- [x] Public match summaries, scorecards and complete REST replay, plus ADMIN single-delivery advance
+- [x] Immutable ball, over, innings and session-completion events published after commit
+- [x] PostgreSQL concurrency, rollback, two accelerated cycles and live timing/restart verification
+
 ## Competition backlog
 
-M1 covers the backend APIs and role policy. The frontend remains the Phase 1 connectivity page. Future routes have security rules only.
+M1 and M2 cover the implemented backend contracts. Phase 4 prepares replay and committed events for M3. WebSocket transport and client integration remain separate work.
 
 - [x] M1 — Authentication and roles
-- [ ] M2 — Live feed and scoring
+- [x] M2 — Live feed and scoring
 - [ ] M3 — WebSocket realtime and reconnect replay
 - [ ] M4 — Predictions and leaderboard
 - [ ] M5 — Fan chat, rate limiting and AI moderation

@@ -15,6 +15,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handle(Exception exception) {
         HttpStatus status = switch (exception) {
+            case org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ignored -> HttpStatus.BAD_REQUEST;
             case AuthenticationException ignored -> HttpStatus.UNAUTHORIZED;
             case AccessDeniedException ignored -> HttpStatus.FORBIDDEN;
             case HttpMessageNotReadableException ignored -> HttpStatus.BAD_REQUEST;
