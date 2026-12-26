@@ -7,19 +7,27 @@
 - [x] Responsive Vite page, health request, retry, themes and development proxies
 - [x] Project documentation, contributor rules and local secret exclusions
 
+## Phase 2
+
+- [x] Core and engagement migrations with constraints and indexes
+- [x] Deterministic India and Australia lineups and persistent demo match
+- [x] JPA entities, converters, repositories, row locking and replay queries
+- [x] Database-independent prediction bucket tests
+- [x] Opt-in PostgreSQL startup and rollback constraint checks
+
 ## Competition backlog
 
-The brief lists features without an official ID mapping. These groupings are provisional. All business features remain pending.
+Storage and the foundation page are in place. The complete requirements remain pending.
 
-- [ ] M1 — JWT signup and login with FAN and ADMIN roles
-- [ ] M2 — Always-running demo match, ball simulator and admin simulation
-- [ ] M3 — Native WebSocket updates, sequence replay and reconnect
-- [ ] M4 — Mobile live scoreboard and match selection
-- [ ] M5 — Over predictions and leaderboard
-- [ ] M6 — Real-time moderated fan chat
-- [ ] M7 — Redis Pub/Sub for multi-instance delivery
-- [ ] G1 — AI ball commentary and innings summaries
-- [ ] G2 — Grounded match Q&A
-- [ ] Bonus 1 — Offline PWA
-- [ ] Bonus 2 — Wicket push notifications
-- [ ] Bonus 3 — Voice questions
+- [ ] M1 — Authentication and roles
+- [ ] M2 — Live feed and scoring
+- [ ] M3 — WebSocket realtime and reconnect replay
+- [ ] M4 — Predictions and leaderboard
+- [ ] M5 — Fan chat, rate limiting and AI moderation
+- [ ] M6 — AI commentary and grounded Q&A
+- [ ] M7 — Responsive UI and accessibility
+- [ ] G1 — Redis Pub/Sub across two instances
+- [ ] G2 — AI innings summary with three highlights
+- [ ] Bonus — Wicket push notifications
+- [ ] Bonus — Offline PWA scorecard
+- [ ] Bonus — Voice Ask the Match

@@ -1,0 +1,59 @@
+package com.krikbuzz.live;
+
+import com.krikbuzz.live.match.MatchFormat;
+import com.krikbuzz.live.match.MatchRepository;
+import com.krikbuzz.live.match.MatchSessionRepository;
+import com.krikbuzz.live.scoring.BallRepository;
+import com.krikbuzz.live.team.PlayerRepository;
+import com.krikbuzz.live.team.TeamRepository;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.SpringApplication;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+// Explicitly run with -Dtest=DatabaseIT on a fresh database. Flyway runs at startup.
+class DatabaseIT {
+    @Test
+    void startsWithValidatedSeedAndPublicHealth() throws Exception {
+        try (var app = SpringApplication.run(KrikbuzzLiveApplication.class,
+                "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR")) {
+            var flyway = app.getBean(Flyway.class);
+            flyway.validate();
+            assertEquals(3, flyway.info().applied().length);
+            assertEquals(2, app.getBean(TeamRepository.class).count());
+            assertEquals(22, app.getBean(PlayerRepository.class).count());
+            var matches = app.getBean(MatchRepository.class);
+            assertEquals(1, matches.count());
+            var demo = matches.findDemo().orElseThrow();
+            assertEquals("demo", demo.getId());
+            assertEquals(MatchFormat.T20, demo.getMatchFormat());
+            assertEquals(20, demo.getOversPerInnings());
+            assertTrue(demo.isSimulatorEnabled());
+            assertEquals(0, demo.getLastSeq());
+            assertEquals(0, app.getBean(MatchSessionRepository.class).count());
+            assertEquals(0, app.getBean(BallRepository.class).count());
+
+            new TransactionTemplate(app.getBean(PlatformTransactionManager.class))
+                .executeWithoutResult(tx -> {
+                    assertTrue(matches.findByIdForUpdate("demo").isPresent());
+                    tx.setRollbackOnly();
+                });
+
+            String port = app.getEnvironment().getRequiredProperty("local.server.port");
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/health")).build();
+            try (var client = HttpClient.newHttpClient()) {
+                var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, response.statusCode());
+                assertEquals("{\"status\":\"ok\"}", response.body());
+            }
+        }
+    }
+}
