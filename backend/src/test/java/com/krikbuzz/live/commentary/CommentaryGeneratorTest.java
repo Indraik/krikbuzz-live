@@ -58,7 +58,17 @@ class CommentaryGeneratorTest {
             assertEquals(ContentSource.CACHED_AI, replay.source());
             assertTrue(replay.text().contains("Batter3"));
             assertFalse(replay.text().contains("Batter1"));
+            var live = generator.render(List.of(ball(4,4,NONE,false,false), ball(5,6,NONE,false,false)), true);
+            assertEquals(ContentSource.CACHED_AI, live.get(4L).source());
+            assertEquals(ContentSource.CACHED_AI, live.get(5L).source());
             assertEquals(1, calls.get());
+            var mixed = generator.render(List.of(ball(6,4,NONE,false,false), ball(7,4,NONE,false,true),
+                    ball(8,4,NONE,false,true)), true);
+            assertEquals(ContentSource.CACHED_AI, mixed.get(6L).source());
+            assertEquals(ContentSource.GENERATED, mixed.get(7L).source());
+            assertEquals(ContentSource.CACHED_AI, mixed.get(8L).source());
+            assertTrue(mixed.get(8L).text().startsWith("Free hit. FOUR! Batter8"));
+            assertEquals(2, calls.get());
         }
     }
 

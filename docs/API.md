@@ -199,7 +199,7 @@ Unsupported questions also return 200.
 {"answer":"I can only answer questions supported by the recorded match data."}
 ```
 
-The latest session and its current or final innings are the default. Specify "first innings" or "second innings" to change the scope. Examples include "Rohit runs evlo?", "Who is bowling?", "Required run rate?", "Last three completed overs" and "Recent wickets". Ask one question at a time. Invalid bodies return 400, missing or invalid credentials 401 and unknown matches 404.
+The latest session and its current or final innings are the default. Specify "first innings" or "second innings" to change the scope. Examples include "Rohit runs evlo?", "Who is bowling?", "Required run rate?", "Last three completed overs" and "Recent wickets". "How many sixes have been hit?", "How many 6s?" and "Evlo six adichanga?" count sixes. "How many boundaries?" adds fours and sixes. Zero is a valid recorded count. Player questions such as "How many sixes has Rohit Sharma hit?" require a roster name or unique alias. "India score enna?" selects India's batting innings in this session, including during the chase. A missing or conflicting innings, unknown player or ambiguous alias returns the standard refusal. Ask one question at a time. Invalid bodies return 400, missing or invalid credentials 401 and unknown matches 404.
 
 ## GET /api/matches/{id}/innings/{innings}/summary
 
@@ -219,10 +219,10 @@ GENERATED means a validated provider selection for this request. CACHED_AI means
 
 ## GET /api/ai/diagnostics
 
-ADMIN bearer only. HTTP 200 returns process-local counts since startup. The first three count persisted commentary. Successful counts validated provider outputs across all features, including one per successful batch. RateLimited counts upstream HTTP 429 responses. No credentials, prompts, questions or response content are returned.
+ADMIN bearer only. HTTP 200 returns process-local counts since startup. The first three count persisted commentary. Successful counts validated provider outputs across all features, including one per successful batch. The successful_CHAT, successful_ASK, successful_BACKGROUND and successful_SUMMARY breakdown tracks moderation, question classification, commentary batches and recaps respectively. Cache hits and deterministic answers do not increase these counts. RateLimited counts upstream HTTP 429 responses. No credentials, prompts, questions or response content are returned.
 
 ```json
-{"GENERATED":0,"CACHED_AI":0,"FALLBACK":0,"successful":0,"timeouts":0,"rateLimited":0,"refused":0,"budgetSkipped":0,"workerFailures":0}
+{"GENERATED":0,"CACHED_AI":0,"FALLBACK":0,"successful":0,"successful_CHAT":0,"successful_ASK":0,"successful_BACKGROUND":0,"successful_SUMMARY":0,"timeouts":0,"rateLimited":0,"refused":0,"budgetSkipped":0,"workerFailures":0}
 ```
 
 ## POST /api/matches/{id}/chat

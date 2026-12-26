@@ -27,11 +27,15 @@ public class MatchQuestionService {
         var data = facts.read(id);
         var snapshot = data.snapshot();
         var card = snapshot.card();
-        var request = resolver.resolve(question, data.roster());
+        var request = resolver.resolve(question, data.roster(), card.match().teamA(), card.match().teamB());
         if (request == null) return refuse();
-        int n = request.innings() == 0 ? card.match().innings() : request.innings();
-        var frame = card.innings().stream().filter(i -> i.innings() == n).findFirst().orElse(null);
-        if (frame == null) return "That innings has not started.";
+        int scope = request.innings() == 0 && request.battingTeam() == null
+                ? card.match().innings() : request.innings();
+        var frame = card.innings().stream().filter(i -> scope == 0 || i.innings() == scope)
+                .filter(i -> request.battingTeam() == null || i.battingTeam().id() == request.battingTeam())
+                .findFirst().orElse(null);
+        if (frame == null) return request.battingTeam() == null ? "That innings has not started." : refuse();
+        int n = frame.innings();
         var history = snapshot.deliveries().stream().filter(b -> b.innings() == n).toList();
         String answer = answer(request, card, frame, history);
         return answer == null ? refuse() : answer;
@@ -62,15 +66,19 @@ public class MatchQuestionService {
             case BEST -> SummaryGenerator.best(i);
             case ECONOMY -> bowler == null || bowler.legalBalls() == 0 ? null
                     : bowler.player().name() + " conceded " + rate(bowler.economy()) + " runs per over.";
-            case FOURS, SIXES -> {
+            case FOURS, SIXES, BOUNDARIES -> {
                 if (id != null && bat == null) yield null;
-                boolean four = request.intent() == QuestionIntentResolver.Intent.FOURS;
                 var batting = bat == null ? i.batting() : List.of(bat);
-                int count = batting.stream().mapToInt(b -> four ? b.fours() : b.sixes()).sum();
-                yield (bat == null ? i.battingTeam().name() : bat.player().name()) + " hit " + count
-                        + (count == 1 ? (four ? " four." : " six.") : (four ? " fours." : " sixes."));
+                int fours = batting.stream().mapToInt(Batting::fours).sum();
+                int sixes = batting.stream().mapToInt(Batting::sixes).sum();
+                String subject = (bat == null ? i.battingTeam().name() : bat.player().name()) + " hit ";
+                yield subject + switch (request.intent()) {
+                    case FOURS -> fours + (fours == 1 ? " four." : " fours.");
+                    case SIXES -> sixes + (sixes == 1 ? " six." : " sixes.");
+                    default -> (fours + sixes) + (fours + sixes == 1 ? " boundary." : " boundaries.");
+                };
             }
-            case WICKETS -> id == null ? i.wickets() + " wickets fell." : bowler == null ? null
+            case WICKETS -> id == null ? i.wickets() + (i.wickets() == 1 ? " wicket fell." : " wickets fell.") : bowler == null ? null
                     : bowler.player().name() + " took " + bowler.wickets() + " wickets.";
             case RATE -> i.legalBalls() == 0 ? null : "Current run rate: " + rate(i.currentRunRate()) + ".";
             case REQUIRED -> i.requiredRunRate() == null ? null : "Required run rate: " + rate(i.requiredRunRate()) + ".";

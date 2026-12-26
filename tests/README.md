@@ -15,7 +15,7 @@ For opt-in integration suites, use local PostgreSQL with createdb and psql on PA
 cd backend
 $env:DB_USERNAME = Read-Host 'PostgreSQL test role'
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PostgreSQL test password' -AsSecureString)).Password
-foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'ChatIT', 'CoverageIT', 'WebSocketLoadIT')) {
+foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'LivePredictionIT', 'ChatIT', 'CoverageIT', 'WebSocketLoadIT')) {
     $db = 'krikbuzz_test_' + [guid]::NewGuid().ToString('N')
     createdb -h localhost -p 5432 -U $env:DB_USERNAME -W $db
     if ($LASTEXITCODE) { throw 'Could not create isolated database' }
@@ -29,7 +29,7 @@ foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'We
 }
 ```
 
-LiveSimulatorIT enables automatic scheduling and verifies restart. WebSocketIT drives the transactional service on demand. PredictionIT uses a test-only delivery generator to force illegal deliveries, ties, lock races, partial overs, a restart and rollover. WebSocketLoadIT runs the real simulator, submits an isolated prediction and launches load and reconnect checks on an ephemeral local port. Allow several minutes for the full suite. Database and rollback tests run locally only.
+LivePredictionIT runs a scheduled over with controlled outcomes. It registers three FANs, captures HTTP receipts, checks the committed balls and compares the live leaderboard frame with REST and personal results. LiveSimulatorIT enables automatic scheduling and verifies restart. WebSocketIT drives the transactional service on demand. PredictionIT uses a test-only delivery generator to force illegal deliveries, ties, lock races, partial overs, a restart and rollover. WebSocketLoadIT runs the real simulator, submits an isolated prediction and launches load and reconnect checks on an ephemeral local port. Allow several minutes for the full suite. Database and rollback tests run locally only.
 
 ## Phase 8 verification
 
@@ -104,6 +104,55 @@ Local isolated PostgreSQL 18.1, Spring Boot and Node.js 22.19 shared one Windows
 | Maximum / over 1,000 ms | 122 ms / 0 |
 
 A separate real reconnect started from cursor 21, disconnected after 24, replayed 25–27 and received 28–30 live. All nine payloads matched REST. A second integration run disconnected at 4, compared 253 messages through 257 against REST across innings and session boundaries, then verified live sequence 258. Internet and multi-instance performance remain unmeasured.
+
+## Phase 10A verification
+
+The local run passed 63 unit tests and 32 PostgreSQL integration tests, plus the SQL rollback checks. LiveSimulatorIT averaged 2,560.3 ms between deliveries at the unchanged 2,500 ms setting and resumed at sequence 21. With 50 clients, WebSocketLoadIT received 1,000 of 1,000 ball events, 500 chat deliveries and 50 matching leaderboards with no gaps, duplicates, ordering errors, unexpected closes or REST mismatches. The p95 was 120 ms. All nine reconnect deliveries matched REST. Its delayed mock provider run recorded 4 GENERATED, 15 CACHED_AI and 1 FALLBACK across 20 deliveries.
+
+### Grounded HTTP answers
+
+CoverageIT sent the following questions to the authenticated API after a controlled opening over.
+
+| Questions | Answer |
+| --- | --- |
+| How many sixes have been hit? / Total sixes? / Number of sixes? / How many 6s? / Evlo six adichanga? | India hit 1 six. |
+| How many fours have been hit? | India hit 1 four. |
+| How many boundaries? | India hit 2 boundaries. |
+| How many wickets have been taken? | 0 wickets fell. |
+| How many runs have been scored? / What is the score right now? / India score enna? | India scored 12/0 in 1.0 overs. |
+| Who has scored the most runs? | Rohit Sharma tops the scorecard with 10 off 7 balls. |
+| Who is currently batting? | Yashasvi Jaiswal is on strike with Rohit Sharma. |
+| How many balls are remaining? | 114 legal balls remaining. |
+| Who is the leading wicket taker? | No wickets fell. |
+| How many sixes has Rohit Sharma hit? | Rohit Sharma hit 1 six. |
+
+At 0/0, the same API returned zero sixes, fours, boundaries, wickets and Rohit Sharma sixes. During Australia's chase, "India score enna?" returned "India scored 14/10 in 4.5 overs." Requests for Sachin Tendulkar, the ambiguous alias Yadav, a combined fours and sixes query and a conflicting team and innings were refused.
+
+### Scheduled settlement
+
+On a fresh local PostgreSQL database, LivePredictionIT obtained three HTTP 201 PENDING receipts for demo session 1, innings 1, eligible over 2. Persisted totals by delivery were 1 (wide), 4, 1, 1, 2, 2, 1. Six legal deliveries plus the wide gave 12 runs. After ball sequence 14 the leaderboard WebSocket frame and REST agreed.
+
+| Receipt | FAN | Pick | Personal status | Points | Rank |
+| --- | --- | --- | --- | --- | --- |
+| 3 | Fan2 | 11+ | SCORED | 10 | 1 |
+| 2 | Fan1 | 6-10 | SCORED | 3 | 2 |
+| 1 | Fan0 | 0-5 | SCORED | 0 | 3 |
+
+PredictionIT separately verified idempotent settlement, restart, voids, full 120 + 120 legal deliveries in session 2, cumulative awards of 10 and 0 and a clean session 3. The scheduled test controls delivery outcomes only. The full match test advances the simulator directly.
+
+### Local AI probe
+
+Use a quiet, disposable Phase 10A backend with its normal scheduler and an existing free provider allowance. Run the following from the project root.
+
+```powershell
+.\tests\verify-ai.ps1 -Port 8080 -ObserveSeconds 90
+```
+
+Enter the local ADMIN email and password when prompted or add `-UseToken` for a masked ADMIN token prompt. The script uses IPv4 loopback with redirects and proxies disabled. It posts two moderation samples and two questions once. Approved messages are visible in chat and the negative sample could also be stored if incorrectly approved. Use an isolated instance to avoid concurrent traffic affecting counter deltas.
+
+Compare before, after and delta output. A 201 and 422 each require one validated moderation result. The paraphrase requires a validated ASK result and score answer. The refusal requires the standard refusal with no ASK success. Commentary needs both a new GENERATED row and a successful background call. A new GENERATED recap with three highlights is checked if an innings finishes. Observation is passive for up to 600 seconds. Cache hits, pacing, provider limits and session changes can leave checks unverified. Inspect counters before repeating. No keys were available during development. A loopback stub exercised the script, including the positive summary path.
+
+In CoverageIT the mock-backed live window counted 9 GENERATED, 26 CACHED_AI and 0 FALLBACK across 35 persisted lines. Seven validated commentary batches and one recap succeeded. A restarted repair worker separately recorded 0 GENERATED, 0 CACHED_AI and 1 FALLBACK. These figures measure local classification and reuse only.
 
 ## Phase 1 checks
 

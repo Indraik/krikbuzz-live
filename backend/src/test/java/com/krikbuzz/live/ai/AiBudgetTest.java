@@ -25,8 +25,8 @@ class AiBudgetTest {
     @Test void backgroundLeavesCapacityForQuestionsAndChat() {
         try (var router = new AiProviderRouter(List.of((p,d) -> "ok"), 1000, 4,4,1,1,1)) {
             assertTrue(router.generate(BACKGROUND,"","",s -> s).isPresent());
-            assertTrue(router.generate(BACKGROUND,"","",s -> s).isPresent());
             assertTrue(router.generate(BACKGROUND,"","",s -> s).isEmpty());
+            assertTrue(router.generate(SUMMARY,"","",s -> s).isPresent());
             assertTrue(router.generate(ASK,"","",s -> s).isPresent());
             assertTrue(router.generate(ASK,"","",s -> s).isEmpty());
             assertTrue(router.generate(CHAT,"","",s -> s).isPresent());

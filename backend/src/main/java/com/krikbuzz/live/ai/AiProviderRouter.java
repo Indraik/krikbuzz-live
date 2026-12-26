@@ -35,6 +35,7 @@ public class AiProviderRouter implements AutoCloseable {
         pool(Feature.ASK, ask);
         pool(Feature.BACKGROUND, background);
         workers.put(Feature.SUMMARY, workers.get(Feature.BACKGROUND));
+        for (Feature feature : Feature.values()) counts.put("successful_" + feature.name(), new LongAdder());
         for (String key : List.of("GENERATED", "CACHED_AI", "FALLBACK", "successful", "timeouts",
                 "rateLimited", "refused", "budgetSkipped", "workerFailures")) counts.put(key, new LongAdder());
     }
@@ -69,7 +70,7 @@ public class AiProviderRouter implements AutoCloseable {
             Instant now = Instant.now();
             while (!requests.isEmpty() && !requests.peek().isAfter(now.minusSeconds(60))) requests.remove();
             int limit = switch (feature) {
-                case BACKGROUND -> rpm / 2 - (rpm >= 10 ? 1 : 0);
+                case BACKGROUND -> rpm / 2 - (rpm >= 4 ? 1 : 0);
                 case SUMMARY -> rpm / 2;
                 case ASK -> rpm - rpm / 4;
                 case CHAT -> rpm;
@@ -116,6 +117,7 @@ public class AiProviderRouter implements AutoCloseable {
                 T value = result.get(timeoutMs, TimeUnit.MILLISECONDS);
                 if (value != null) {
                     count("successful");
+                    count("successful_" + feature.name());
                     return Optional.of(value);
                 }
             } catch (TimeoutException timeout) {

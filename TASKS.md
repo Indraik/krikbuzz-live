@@ -73,6 +73,14 @@
 - [x] Local package builds, isolated PostgreSQL, Compose validation and local HTTPS/WSS replay
 - [ ] Build and run containers on Docker Engine, verify public Azure HTTPS/WSS, reboot and exercise restore
 
+## Phase 10A
+
+- [x] Verify grounded count questions, named batting innings, zero values and refusals
+- [x] Verify scheduled prediction settlement via HTTP, PostgreSQL and WebSocket and test full match rollover
+- [x] Reuse validated commentary, pace misses and reserve recap capacity
+- [x] Add feature counters and a local interactive ADMIN verification script
+- [ ] Observe live provider responses with configured runtime keys (unavailable during local verification)
+
 ## Competition backlog
 
 M1–M6 and G2 cover backend contracts. M5, M6 and G2 verification used mocked providers. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.

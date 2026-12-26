@@ -274,6 +274,10 @@ Phase 3 verification passed 14 database-independent tests and five integration t
 
 ## AI usage log
 
+### Phase 10A
+
+OpenAI Codex updated grounded questions, commentary reuse, quotas and provider diagnostics. Local PostgreSQL checks used scheduled deliveries for settlement and mock inference for AI coverage. See [verification instructions and evidence](tests/README.md#phase-10a-verification) for the interactive ADMIN probe. Live provider responses remain unverified.
+
 Phase 1 used OpenAI Codex to invoke Spring Initializr and create-vite, adapt the scaffolds, write configuration, health and security code, tests, UI, SVG assets and documentation, and run Maven and npm checks. No runtime AI integration or API keys were used.
 
 Phase 2 used OpenAI Codex to design migrations and illustrative lineups, implement persistence mappings and repositories, write and run unit, startup and SQL checks against an isolated PostgreSQL instance, and update the architecture and competition checklist. No runtime AI features were added.

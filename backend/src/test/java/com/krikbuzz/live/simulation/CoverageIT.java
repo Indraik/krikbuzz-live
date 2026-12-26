@@ -109,13 +109,48 @@ class CoverageIT {
         assertEquals(REFUSAL, ask("Who will win?"));
     }
 
-    @Test @Order(2) void scopedFiguresAndCompletedOvers() throws Exception {
+    private void verifyAnswer(String question, String expected) throws Exception {
+        String answer = ask(question);
+        assertEquals(expected, answer, question);
+        System.out.println("QA " + question + " " + answer);
+    }
+
+    @Test @Order(2) void zeroCountsAreRecordedFacts() throws Exception {
+        app.getBean(SimulationService.class).prepareDemo();
+        verifyAnswer("How many sixes have been hit?", "India hit 0 sixes.");
+        verifyAnswer("How many fours have been hit?", "India hit 0 fours.");
+        verifyAnswer("How many boundaries?", "India hit 0 boundaries.");
+        verifyAnswer("How many wickets have been taken?", "0 wickets fell.");
+        verifyAnswer("How many runs have been scored?", "India scored 0/0 in 0.0 overs.");
+        verifyAnswer("How many sixes has Rohit Sharma hit?", "Rohit Sharma hit 0 sixes.");
+        verifyAnswer("Australia score enna?", REFUSAL);
+        verifyAnswer("How many sixes has Sachin Tendulkar hit?", REFUSAL);
+        verifyAnswer("How many boundaries has Yadav hit?", REFUSAL);
+        verifyAnswer("How many fours and sixes?", REFUSAL);
+        verifyAnswer("Who hit the most boundaries?", REFUSAL);
+    }
+
+    @Test @Order(3) void scopedFiguresAndCompletedOvers() throws Exception {
         var first = play(0, NO_BALL);
         session = first.sessionId();
         play(0, WIDE);
         play(4, NONE);
         play(6, NONE);
         for (int i = 0; i < 4; i++) play(0,NONE);
+        for (String question : List.of("How many sixes have been hit?", "Total sixes?", "Number of sixes?",
+                "How many 6s?", "Evlo six adichanga?")) verifyAnswer(question, "India hit 1 six.");
+        verifyAnswer("How many fours have been hit?", "India hit 1 four.");
+        verifyAnswer("How many wickets have been taken?", "0 wickets fell.");
+        for (String question : List.of("How many runs have been scored?", "What is the score right now?",
+                "India score enna?")) verifyAnswer(question, "India scored 12/0 in 1.0 overs.");
+        verifyAnswer("How many boundaries?", "India hit 2 boundaries.");
+        verifyAnswer("Who has scored the most runs?", "Rohit Sharma tops the scorecard with 10 off 7 balls.");
+        verifyAnswer("Who is currently batting?", "Yashasvi Jaiswal is on strike with Rohit Sharma.");
+        verifyAnswer("How many balls are remaining?", "114 legal balls remaining.");
+        verifyAnswer("Who is the leading wicket taker?", "No wickets fell.");
+        verifyAnswer("How many sixes has Rohit Sharma hit?", "Rohit Sharma hit 1 six.");
+        verifyAnswer("How many boundaries has Rohit hit?", "Rohit Sharma hit 2 boundaries.");
+        verifyAnswer("How many 4s has Jaiswal hit?", "Yashasvi Jaiswal hit 0 fours.");
         assertTrue(ask("Who is the top scorer?").contains("Rohit Sharma tops the scorecard with 10 off 7 balls"));
         assertEquals("Rohit Sharma scored 10 runs from 7 balls.", ask("How many balls has Rohit faced?"));
         assertEquals("India hit 1 four.", ask("Number of fours"));
@@ -141,7 +176,7 @@ class CoverageIT {
         app.publishEvent(first);
     }
 
-    @Test @Order(3) void committedRecapAndSocket() throws Exception {
+    @Test @Order(4) void committedRecapAndSocket() throws Exception {
         var frames = new LinkedBlockingQueue<JsonNode>();
         var ws = http.newWebSocketBuilder().buildAsync(URI.create(base.replace("http:", "ws:")
                 + "/ws?matchId=demo&since=21"), new WebSocket.Listener() {
@@ -174,6 +209,9 @@ class CoverageIT {
         var summary = call(PATH + "innings/1/summary",null,200);
         assertTrue(summary.get("summary").asString().contains("14 for 10"));
         assertEquals(3,summary.get("highlights").size());
+        verifyAnswer("India score enna?", "India scored 14/10 in 4.5 overs.");
+        verifyAnswer("India score second innings?", REFUSAL);
+        verifyAnswer("How many wickets have been taken in the first innings?", "10 wickets fell.");
         assertEquals("Required run rate: 0.75.",ask("Required run rate"));
         assertTrue(ask("First innings score").contains("14/10"));
         assertEquals("The target is 15.",ask("Target"));
@@ -185,7 +223,7 @@ class CoverageIT {
         assertEquals(1,app.getBean(InningsSummaryRepository.class).count());
     }
 
-    @Test @Order(4) void historicalIsolationAndInvalidSummary() throws Exception {
+    @Test @Order(5) void historicalIsolationAndInvalidSummary() throws Exception {
         play(6,NONE);
         play(6,NONE);
         play(4,NONE);
@@ -206,7 +244,8 @@ class CoverageIT {
         assertEquals(0,app.getBean(AiProviderRouter.class).counters().get("workerFailures"));
     }
 
-    @Test @Order(5) void restartRepairsMissingRowsWithoutInference() throws Exception {
+    @Test @Order(6) void restartRepairsMissingRowsWithoutInference() throws Exception {
+        System.out.println("SOURCES mock live " + app.getBean(AiProviderRouter.class).counters());
         var sql = app.getBean(JdbcTemplate.class);
         // Remove a single generated fixture of each type in this disposable test database.
         assertEquals(1,sql.update("delete from commentaries where ball_id=(select min(id) from balls)"));

@@ -267,6 +267,36 @@ class PredictionIT {
         });
     }
 
+    @Test @Order(8)
+    void fullTwentyOverInningsAndSessionReset() throws Exception {
+        // Session two has one dot already. Both teams now bat the full 120 legal balls.
+        var state = me();
+        long current = state.get("sessionId").asLong();
+        assertEquals(2, state.get("eligibleOver").asInt());
+        submit(a, pick(1,2,"0-5"),201);
+        for (int i = 1; i < 120; i++) ball(DOT);
+        assertEquals(2, me().get("innings").asInt());
+        assertEquals(10, me().get("totalPoints").asInt());
+        submit(a, pick(2,1,"11+"),201);
+        for (int i = 0; i < 120; i++) ball(DOT);
+        var result = me();
+        assertEquals(2,result.get("history").size());
+        assertEquals(0,result.get("history").get(1).get("pointsEarned").asInt());
+        assertEquals("SCORED",result.get("history").get(1).get("status").asString());
+        var row = board().get("leaderboard").get(0);
+        assertEquals(2,row.get("totalPredictions").asInt());
+        assertEquals(10,row.get("points").asInt());
+        var scorecard = call("matches/demo/scorecard",null,null,200);
+        assertEquals("COMPLETED",scorecard.get("match").get("status").asString());
+        assertEquals(2,scorecard.get("innings").size());
+        for (var frame : scorecard.get("innings")) assertEquals(120,frame.get("legalBalls").asInt());
+        ball(DOT);
+        assertNotEquals(current,me().get("sessionId").asLong());
+        assertTrue(me().get("history").isEmpty());
+        assertTrue(board().get("leaderboard").isEmpty());
+        System.out.println("PREDICTION full innings 120+120 session=" + current + " points=10+0 reset=" + me().get("sessionId"));
+    }
+
     @Test @Order(6)
     void combinesInningsAndResetsOnRollover() throws Exception {
         submit(a, pick(2, 1, "6-10").replace("}", ",\"sessionId\":" + session + "}"), 201);

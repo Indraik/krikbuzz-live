@@ -11,7 +11,12 @@ import static com.krikbuzz.live.commentary.ContentSource.*;
 public class CommentaryGenerator {
     public record Delivery(long id, BallCommittedEvent ball, boolean freeHit) {}
     public record Line(long ballSeq, long sessionId, String text, ContentSource source) {}
-    private record PatternKey(int runs, int extras, String extra, boolean wicket, boolean freeHit) {}
+    private record PatternKey(int runs, int extras, String extra, boolean wicket, boolean freeHit) {
+        static PatternKey of(Delivery delivery) {
+            var ball = delivery.ball();
+            return new PatternKey(ball.runs(), ball.extras(), ball.extraType().name(), ball.wicket(), delivery.freeHit());
+        }
+    }
     private final Map<PatternKey, String> cache = new LinkedHashMap<>();
     private final AiProviderRouter router;
 
@@ -52,8 +57,15 @@ public class CommentaryGenerator {
 
     public Map<Long, Line> render(List<Delivery> batch, boolean live) {
         var choices = new LinkedHashMap<String, List<String>>();
-        for (var d : batch) choices.put(Long.toString(d.id()), patterns(d));
-        Map<String, String> generated = live ? router.generate(AiProviderRouter.Feature.BACKGROUND, """
+        // The coverage worker owns this cache. Send just the first miss per outcome.
+        var missing = new HashSet<PatternKey>();
+        for (var d : batch) {
+            var key = PatternKey.of(d);
+            if (live && !cache.containsKey(key) && missing.add(key)) {
+                choices.put(Long.toString(d.id()), patterns(d));
+            }
+        }
+        Map<String, String> generated = !choices.isEmpty() ? router.generate(AiProviderRouter.Feature.BACKGROUND, """
                 Write one concise cricket commentary line per delivery using its exact permitted phrases.
                 Vary rhythm across deliveries. Return a JSON object mapping each supplied ID to one of its
                 strings verbatim, retaining placeholders. Never mix IDs or add fields.
@@ -66,7 +78,7 @@ public class CommentaryGenerator {
         var result = new LinkedHashMap<Long, Line>();
         for (var d : batch) {
             var b = d.ball();
-            var key = new PatternKey(b.runs(), b.extras(), b.extraType().name(), b.wicket(), d.freeHit());
+            var key = PatternKey.of(d);
             String id = Long.toString(d.id());
             String pattern = generated.get(id);
             ContentSource source;
@@ -77,7 +89,7 @@ public class CommentaryGenerator {
             } else {
                 pattern = cache.get(key);
                 source = pattern == null ? FALLBACK : CACHED_AI;
-                if (pattern == null) pattern = choices.get(id).getFirst();
+                if (pattern == null) pattern = patterns(d).getFirst();
             }
             String text = pattern.replace("{bat}", b.striker().name()).replace("{bowler}", b.bowler().name());
             result.put(d.id(), new Line(b.seq(), b.sessionId(), text, source));
