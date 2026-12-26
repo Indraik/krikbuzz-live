@@ -10,6 +10,18 @@ import static org.junit.jupiter.api.Assertions.*;
 import static com.krikbuzz.live.ai.AiProviderRouter.Feature.*;
 
 class AiBudgetTest {
+    @Test void exhaustedDailyAllowanceSkipsNetworkAndPreservesMinuteCapacity() {
+        var attempts = new AtomicInteger();
+        AiClient client = (p, d) -> { attempts.incrementAndGet(); return "ok"; };
+        try (var router = new AiProviderRouter(List.of(client), 1000, 4,4,2,2,2,
+                (provider, feature) -> feature != BACKGROUND)) {
+            for (int i = 0; i < 5; i++) assertTrue(router.generate(BACKGROUND,"","",s -> s).isEmpty());
+            assertTrue(router.generate(ASK,"","",s -> s).isPresent());
+            assertTrue(router.generate(CHAT,"","",s -> s).isPresent());
+            assertEquals(2, attempts.get());
+        }
+    }
+
     @Test void backgroundLeavesCapacityForQuestionsAndChat() {
         try (var router = new AiProviderRouter(List.of((p,d) -> "ok"), 1000, 4,4,1,1,1)) {
             assertTrue(router.generate(BACKGROUND,"","",s -> s).isPresent());

@@ -5,6 +5,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -13,6 +14,7 @@ public class AiProviderRouter implements AutoCloseable {
     public enum Feature { CHAT, ASK, BACKGROUND, SUMMARY }
     private final List<Budget> providers = new ArrayList<>();
     private final int timeoutMs;
+    private final BiPredicate<AiClient, Feature> daily;
     private final EnumMap<Feature, ExecutorService> workers = new EnumMap<>(Feature.class);
     private final Map<String, LongAdder> counts = new ConcurrentHashMap<>();
 
@@ -21,6 +23,12 @@ public class AiProviderRouter implements AutoCloseable {
     }
 
     public AiProviderRouter(List<AiClient> clients, int timeoutMs, int groq, int gemini, int chat, int ask, int background) {
+        this(clients, timeoutMs, groq, gemini, chat, ask, background, (client, feature) -> true);
+    }
+
+    AiProviderRouter(List<AiClient> clients, int timeoutMs, int groq, int gemini, int chat, int ask, int background,
+                     BiPredicate<AiClient, Feature> daily) {
+        this.daily = daily;
         this.timeoutMs = timeoutMs;
         for (var client : clients) providers.add(new Budget(client, client instanceof GeminiAiClient ? gemini : groq));
         pool(Feature.CHAT, chat);
@@ -57,7 +65,7 @@ public class AiProviderRouter implements AutoCloseable {
             this.rpm = rpm;
         }
 
-        synchronized boolean admit(Feature feature) {
+        synchronized boolean admit(Feature feature, BiPredicate<AiClient, Feature> daily) {
             Instant now = Instant.now();
             while (!requests.isEmpty() && !requests.peek().isAfter(now.minusSeconds(60))) requests.remove();
             int limit = switch (feature) {
@@ -67,7 +75,8 @@ public class AiProviderRouter implements AutoCloseable {
                 case CHAT -> rpm;
             };
             if (now.isBefore(resume) || requests.size() >= limit) return false;
-            requests.add(now);
+            if (!daily.test(client, feature)) return false;
+            requests.add(Instant.now());
             return true;
         }
 
@@ -94,7 +103,7 @@ public class AiProviderRouter implements AutoCloseable {
             Future<T> result;
             try {
                 result = workers.get(feature).submit(() -> {
-                    if (!provider.admit(feature)) {
+                    if (!provider.admit(feature, daily)) {
                         count("budgetSkipped");
                         return null;
                     }

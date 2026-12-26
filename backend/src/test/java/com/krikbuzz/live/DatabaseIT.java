@@ -28,7 +28,20 @@ class DatabaseIT {
                 "--simulator.enabled=false", "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR")) {
             var flyway = app.getBean(Flyway.class);
             flyway.validate();
-            assertEquals(5, flyway.info().applied().length);
+            assertEquals(6, flyway.info().applied().length);
+            var daily = app.getBean(com.krikbuzz.live.ai.DailyBudget.class);
+            var background = com.krikbuzz.live.ai.AiProviderRouter.Feature.BACKGROUND;
+            var ask = com.krikbuzz.live.ai.AiProviderRouter.Feature.ASK;
+            var chat = com.krikbuzz.live.ai.AiProviderRouter.Feature.CHAT;
+            assertFalse(daily.acquire("test", 0, chat));
+            assertTrue(daily.acquire("test", 4, background));
+            assertFalse(daily.acquire("test", 4, com.krikbuzz.live.ai.AiProviderRouter.Feature.SUMMARY));
+            assertTrue(daily.acquire("test", 4, ask));
+            assertFalse(daily.acquire("test", 4, ask));
+            assertTrue(daily.acquire("test", 4, chat));
+            assertTrue(daily.acquire("test", 4, chat));
+            assertFalse(daily.acquire("test", 4, chat));
+            assertTrue(daily.acquire("other", 4, background));
             assertEquals(2, app.getBean(TeamRepository.class).count());
             assertEquals(22, app.getBean(PlayerRepository.class).count());
             var matches = app.getBean(MatchRepository.class);

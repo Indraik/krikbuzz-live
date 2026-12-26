@@ -65,6 +65,14 @@
 - [x] Mock inference, PostgreSQL integration and 50-client regression with delayed provider responses
 - [ ] Live provider smoke test when runtime credentials are available
 
+## Phase 9
+
+- [x] Java 21 and Node/Caddy images, Compose stack, private database, optional Redis profile
+- [x] Durable per-provider daily AI allowances with separate interactive capacity
+- [x] Manual deploy, update, backup and public health checks with an Ubuntu VM guide
+- [x] Local package builds, isolated PostgreSQL, Compose validation and local HTTPS/WSS replay
+- [ ] Build and run containers on Docker Engine, verify public Azure HTTPS/WSS, reboot and exercise restore
+
 ## Competition backlog
 
 M1–M6 and G2 cover backend contracts. M5, M6 and G2 verification used mocked providers. M3 measurements cover one local backend. Frontend integration is managed separately and cross-instance delivery remains under G1.

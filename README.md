@@ -7,6 +7,10 @@ Mobile-first cricket match centre for the India AI Open Full Stack Developer com
 - Java 21 target, Spring Boot 4.2.0, Maven Wrapper, MVC, Security, native WebSocket, Bean Validation, JPA, PostgreSQL and Flyway. Tests use JUnit Jupiter 5.14.4 and Mockito is available through the test starters.
 - React, TypeScript, Vite, Tailwind CSS, React Router, Axios, Zustand and Lucide React. Use npm with the committed dependency lockfile.
 
+## Single-VM deployment
+
+See the [Ubuntu 24.04 Azure guide](docs/DEPLOYMENT.md) for Docker Engine, Compose, DNS, Caddy HTTPS and WSS, private PostgreSQL, daily AI quotas, backups and updates. Production reads the ignored .env.production file through Compose. Only Caddy publishes ports. Deployment is manual.
+
 ## Local setup
 
 Use JDK 21 or 22 with JAVA_HOME set, Node.js 22.19 or compatible, npm and PostgreSQL (verified on 18.1). Use a dedicated database named `krikbuzz` owned by your local application role. Flyway needs schema creation privileges. If the database does not exist, run the following with PostgreSQL tools on PATH and a role with CREATEDB permission.
@@ -40,7 +44,7 @@ The backend listens on port 8080. In another terminal run `curl.exe -i http://lo
 
 ### PostgreSQL verification
 
-Startup applies [V1 core, V2 engagement and V3 demo seed, V4 simulator state and V5 prediction voids](backend/src/main/resources/db/migration) before Hibernate validates the mappings. Keep applied scripts immutable. Add a new numbered migration for each change. From another PowerShell window check the local server and database.
+Startup applies [V1 core, V2 engagement, V3 demo seed, V4 simulator state, V5 prediction voids and V6 daily AI budgets](backend/src/main/resources/db/migration) before Hibernate validates the mappings. Keep applied scripts immutable. Add a new numbered migration for each change. From another PowerShell window check the local server and database.
 
 ```powershell
 curl.exe -i http://localhost:8080/api/health
@@ -53,7 +57,7 @@ SELECT (SELECT count(*) FROM match_sessions) AS sessions, (SELECT count(*) FROM 
 '@ | psql -X -h localhost -p 5432 -U $role -W -d krikbuzz -v ON_ERROR_STOP=1
 ```
 
-Expect HTTP 200, five successful versions and 11 players each for India and Australia. Flyway seeds one enabled 20-over T20 match named `demo` at sequence zero. With scheduling enabled, startup creates the first session and the counts grow. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
+Expect HTTP 200, six successful versions and 11 players each for India and Australia. Flyway seeds one enabled 20-over T20 match named `demo` at sequence zero. With scheduling enabled, startup creates the first session and the counts grow. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
 
 For automated verification use a **separate, new test database**. In a fresh PowerShell terminal from the project root run the following with a local role that can create databases. The integration tests supply isolated keys and credentials, start Spring Boot on random loopback ports, validate migrations and seed data, take a match lock and exercise the HTTP APIs. AuthIT inserts test accounts. Its guard requires a loopback JDBC URL and the generated test database name below. The SQL constraint checks roll back their rows. Identity counters may advance. The test database remains available for inspection.
 
@@ -198,8 +202,10 @@ Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api
 | GEMINI_MODEL | Default gemini-3.6-flash |
 | AI_MODERATION_ENABLED | Default true. False prevents AI calls and approvals |
 | AI_TIMEOUT_MS | Per provider, 1–15000 ms, default 4000 |
-| GROQ_RPM | Rolling 60-second request cap for Groq, default 30 |
-| GEMINI_RPM | Rolling 60-second request cap for Gemini, default 15 |
+| GROQ_RPM | Rolling 60-second request cap for Groq, default 8 |
+| GROQ_RPD | Groq daily cap, default 80 |
+| GEMINI_RPM | Rolling 60-second request cap for Gemini, default 4 |
+| GEMINI_RPD | Gemini daily cap, default 20 |
 | AI_CHAT_CONCURRENCY | Chat provider workers, default 8 |
 | AI_ASK_CONCURRENCY | Interactive question workers, default 4 |
 | AI_BACKGROUND_CONCURRENCY | Background provider workers, default 2 |
@@ -301,3 +307,7 @@ OpenAI Codex implemented chat admission, history, moderation adapters, after-com
 OpenAI Codex implemented constrained commentary and summary generation, request budgets, grounded question handling, recovery, tests and documentation. Runtime use shares the Groq and Gemini clients. Only model selections that pass server validation are accepted. The automated tests used mock inference. Neither provider key was present, so live inference, model quality and external latency remain unverified.
 
 With three-second mock commentary calls, all 50 clients received 20 ordered deliveries and matching commentary, plus ten chat messages each and matching standings. Ball latency averaged 47.972 ms and peaked at 131 ms. Of the 20 lines, nine used mock model selections, four reused validated patterns and seven used deterministic fallback. See [Phase 8 verification](tests/README.md#phase-8-verification).
+
+### Phase 9 preparation and AI usage log
+
+OpenAI Codex prepared the single-VM stack, scripts, deployment guide, persistent daily quota checks and tests. Local checks covered the Maven package, clean frontend build, Compose configuration, Caddy HTTPS and WSS with a local CA, isolated PostgreSQL and a backup catalogue. Docker Engine and public Azure deployment were not exercised. No production keys or inference calls were used.

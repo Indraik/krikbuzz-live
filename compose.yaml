@@ -1,0 +1,124 @@
+name: krikbuzz-live
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:18.7-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./deploy/init-app.sh:/docker-entrypoint-initdb.d/10-app.sh:ro
+    networks: [data]
+    mem_limit: 1g
+    shm_size: 128m
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", 'PGPASSWORD="$$DB_PASSWORD" psql -X -h 127.0.0.1 -U "$$DB_USERNAME" -d "$$POSTGRES_DB" -Atqc "SELECT 1" | grep -qx 1']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  backend:
+    <<: *service
+    build:
+      context: ./backend
+    environment:
+      DB_URL: ${DB_URL:?set DB_URL}
+      DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-86400}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?set CORS_ALLOWED_ORIGINS}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+      AI_MODERATION_ENABLED: ${AI_MODERATION_ENABLED:-true}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-4000}
+      GROQ_RPM: ${GROQ_RPM:-8}
+      GROQ_RPD: ${GROQ_RPD:-80}
+      GEMINI_RPM: ${GEMINI_RPM:-4}
+      GEMINI_RPD: ${GEMINI_RPD:-20}
+      AI_CHAT_CONCURRENCY: ${AI_CHAT_CONCURRENCY:-4}
+      AI_ASK_CONCURRENCY: ${AI_ASK_CONCURRENCY:-2}
+      AI_BACKGROUND_CONCURRENCY: ${AI_BACKGROUND_CONCURRENCY:-1}
+      SIMULATOR_ENABLED: ${SIMULATOR_ENABLED:-true}
+      SIMULATOR_INTERVAL_MS: ${SIMULATOR_INTERVAL_MS:-2500}
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "8"
+      SERVER_TOMCAT_THREADS_MAX: "64"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data, web]
+    mem_limit: 1536m
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      start_period: 90s
+      interval: 10s
+      retries: 12
+      timeout: 5s
+
+  caddy:
+    <<: *service
+    build:
+      context: ./frontend
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?set PUBLIC_HOST}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [web]
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9080/index.html"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    <<: *service
+    profiles: [redis]
+    image: redis:8.6.10-alpine
+    networks: [data]
+    mem_limit: 128m
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+networks:
+  data:
+    internal: true
+  web: {}
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
