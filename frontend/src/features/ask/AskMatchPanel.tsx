@@ -270,7 +270,7 @@ export function AskMatchPanel({
               id="ask-match-input"
               type="text"
               value={question}
-              maxLength={300}
+              maxLength={500}
               disabled={loading}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Ask about scores, batters, bowlers, or overs…"

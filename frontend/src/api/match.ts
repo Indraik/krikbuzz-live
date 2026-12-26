@@ -149,18 +149,33 @@ export async function fetchCommentary(
   signal?: AbortSignal,
 ): Promise<ApiCommentaryEvent[]> {
   const config: AppAxiosRequestConfig = { signal, skipAuthExpiry: true }
-  const { data } = await apiClient.get<{ commentary?: unknown[]; items?: unknown[] } | unknown[]>(
-    MATCH_API_ENDPOINTS.commentary(matchId, since, limit),
-    config,
-  )
+  const { data } = await apiClient.get<{
+    matchId?: string
+    commentaries?: unknown[]
+    commentary?: unknown[]
+    items?: unknown[]
+  } | unknown[]>(MATCH_API_ENDPOINTS.commentary(matchId, since, limit), config)
+
+  const resolvedMatchId =
+    !Array.isArray(data) && typeof data?.matchId === 'string' && data.matchId.length > 0
+      ? data.matchId
+      : matchId
+
   const rawList = Array.isArray(data)
     ? data
-    : Array.isArray(data?.commentary)
-      ? data.commentary
-      : Array.isArray(data?.items)
-        ? data.items
-        : []
-  return rawList.map((item) => ({ type: 'commentary', ...(item as object) })) as ApiCommentaryEvent[]
+    : Array.isArray(data?.commentaries)
+      ? data.commentaries
+      : Array.isArray(data?.commentary)
+        ? data.commentary
+        : Array.isArray(data?.items)
+          ? data.items
+          : []
+
+  return rawList.map((item) => ({
+    type: 'commentary',
+    matchId: resolvedMatchId,
+    ...(item as object),
+  })) as ApiCommentaryEvent[]
 }
 
 export async function askMatchQuestion(

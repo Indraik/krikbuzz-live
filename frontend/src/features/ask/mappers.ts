@@ -83,8 +83,8 @@ export function validateAskQuestion(raw: string): { valid: boolean; trimmed: str
   if (trimmed.length === 0) {
     return { valid: false, trimmed, error: 'Enter a question about the match.' }
   }
-  if (trimmed.length > 300) {
-    return { valid: false, trimmed, error: 'Questions must be 300 characters or fewer.' }
+  if (trimmed.length > 500) {
+    return { valid: false, trimmed, error: 'Questions must be 500 characters or fewer.' }
   }
   return { valid: true, trimmed, error: null }
 }

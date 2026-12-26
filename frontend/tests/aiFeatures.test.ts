@@ -132,7 +132,7 @@ describe('Ask the Match, Innings Summary, and Voice helpers', () => {
 
   it('validates Ask questions and response payloads (including refusal/natural answers)', () => {
     assert.equal(validateAskQuestion('   ').valid, false)
-    assert.equal(validateAskQuestion('x'.repeat(301)).valid, false)
+    assert.equal(validateAskQuestion('x'.repeat(501)).valid, false)
     assert.equal(validateAskQuestion('  Who is the top scorer?  ').trimmed, 'Who is the top scorer?')
 
     assert.equal(isApiAskResponse({ answer: 'Rohit Sharma has 45 runs.' }), true)
