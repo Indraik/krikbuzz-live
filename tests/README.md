@@ -15,7 +15,7 @@ For opt-in integration suites, use local PostgreSQL with createdb and psql on PA
 cd backend
 $env:DB_USERNAME = Read-Host 'PostgreSQL test role'
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'PostgreSQL test password' -AsSecureString)).Password
-foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'LivePredictionIT', 'ChatIT', 'CoverageIT', 'WebSocketLoadIT')) {
+foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'WebSocketIT', 'PredictionIT', 'LivePredictionIT', 'ChatIT', 'PushIT', 'CoverageIT', 'WebSocketLoadIT')) {
     $db = 'krikbuzz_test_' + [guid]::NewGuid().ToString('N')
     createdb -h localhost -p 5432 -U $env:DB_USERNAME -W $db
     if ($LASTEXITCODE) { throw 'Could not create isolated database' }
@@ -104,6 +104,10 @@ Local isolated PostgreSQL 18.1, Spring Boot and Node.js 22.19 shared one Windows
 | Maximum / over 1,000 ms | 122 ms / 0 |
 
 A separate real reconnect started from cursor 21, disconnected after 24, replayed 25–27 and received 28–30 live. All nine payloads matched REST. A second integration run disconnected at 4, compared 253 messages through 257 against REST across innings and session boundaries, then verified live sequence 258. Internet and multi-instance performance remain unmeasured.
+
+## Wicket Web Push verification
+
+WebPushTest prepares real VAPID and aes128gcm requests using temporary keys without network access. DatabaseIT starts disabled. Run PushIT on a fresh isolated database using the loop above. Only the HTTP transport is replaced with a controlled provider. No browser endpoint is contacted. The test covers authenticated ownership, duplicates, invalid input, a rollback, ordinary balls, duplicate publication, replay, expiry, transient failure, redirects and opt-out. It holds the first provider request open while receiving three ordered WebSocket deliveries. Follow the real-device checklist in the [setup guide](../README.md#wicket-web-push) separately.
 
 ## Phase 10A verification
 

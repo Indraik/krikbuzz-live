@@ -25,10 +25,10 @@ class DatabaseIT {
     void startsWithValidatedSeedAndPublicHealth() throws Exception {
         try (var app = SpringApplication.run(KrikbuzzLiveApplication.class,
                 "--krikbuzz.jwt.secret=" + TestKey.key(), "--krikbuzz.admin.email=",
-                "--simulator.enabled=false", "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR")) {
+                "--WEB_PUSH_ENABLED=false", "--simulator.enabled=false", "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR")) {
             var flyway = app.getBean(Flyway.class);
             flyway.validate();
-            assertEquals(6, flyway.info().applied().length);
+            assertEquals(7, flyway.info().applied().length);
             var daily = app.getBean(com.krikbuzz.live.ai.DailyBudget.class);
             var background = com.krikbuzz.live.ai.AiProviderRouter.Feature.BACKGROUND;
             var ask = com.krikbuzz.live.ai.AiProviderRouter.Feature.ASK;
@@ -70,6 +70,11 @@ class DatabaseIT {
                 var response = client.send(request, HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, response.statusCode());
                 assertEquals("{\"status\":\"ok\"}", response.body());
+                var key = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/api/notifications/vapid-public-key")).build();
+                var disabled = client.send(key, HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, disabled.statusCode());
+                assertEquals("{\"enabled\":false,\"publicKey\":null}", disabled.body());
             }
         }
     }

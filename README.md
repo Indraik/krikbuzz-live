@@ -44,7 +44,7 @@ The backend listens on port 8080. In another terminal run `curl.exe -i http://lo
 
 ### PostgreSQL verification
 
-Startup applies [V1 core, V2 engagement, V3 demo seed, V4 simulator state, V5 prediction voids and V6 daily AI budgets](backend/src/main/resources/db/migration) before Hibernate validates the mappings. Keep applied scripts immutable. Add a new numbered migration for each change. From another PowerShell window check the local server and database.
+Startup applies [V1 core, V2 engagement, V3 demo seed, V4 simulator state, V5 prediction voids, V6 daily AI budgets and V7 match push opt-ins](backend/src/main/resources/db/migration) before Hibernate validates the mappings. Keep applied scripts immutable. Add a new numbered migration for each change. From another PowerShell window check the local server and database.
 
 ```powershell
 curl.exe -i http://localhost:8080/api/health
@@ -57,7 +57,7 @@ SELECT (SELECT count(*) FROM match_sessions) AS sessions, (SELECT count(*) FROM 
 '@ | psql -X -h localhost -p 5432 -U $role -W -d krikbuzz -v ON_ERROR_STOP=1
 ```
 
-Expect HTTP 200, six successful versions and 11 players each for India and Australia. Flyway seeds one enabled 20-over T20 match named `demo` at sequence zero. With scheduling enabled, startup creates the first session and the counts grow. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
+Expect HTTP 200, seven successful versions and 11 players each for India and Australia. Flyway seeds one enabled 20-over T20 match named `demo` at sequence zero. With scheduling enabled, startup creates the first session and the counts grow. No accounts or predictions are seeded. HTTP health alone does not verify database contents.
 
 For automated verification use a **separate, new test database**. In a fresh PowerShell terminal from the project root run the following with a local role that can create databases. The integration tests supply isolated keys and credentials, start Spring Boot on random loopback ports, validate migrations and seed data, take a match lock and exercise the HTTP APIs. AuthIT inserts test accounts. Its guard requires a loopback JDBC URL and the generated test database name below. The SQL constraint checks roll back their rows. Identity counters may advance. The test database remains available for inspection.
 
@@ -155,6 +155,28 @@ Invoke-RestMethod "$m/innings/1/summary"
 ```
 
 The public socket carries commentary and innings_summary alongside the ball, chat and leaderboard frames. Merge late commentary by ballSeq and sessionId. Only ball frames advance replay. See [payloads and recovery](docs/API.md#get-apimatchesidcommentarysince0limit50), [grounding and quotas](ARCHITECTURE.md#grounded-match-coverage) and [verification](tests/README.md#phase-8-verification).
+
+### Wicket Web Push
+
+Push is optional. The server starts with WEB_PUSH_ENABLED=false and no keys. See the [public key, opt-in and opt-out contracts](docs/API.md#wicket-web-push). For a local session with Node and npm, generate a fresh pair once using the [web-push CLI](https://github.com/web-push-libs/web-push). This PowerShell command captures the output without displaying either key.
+
+```powershell
+$pair = npx.cmd --yes web-push@3.6.7 generate-vapid-keys --json | ConvertFrom-Json
+if (!$pair.publicKey -or !$pair.privateKey) { throw 'VAPID generation failed' }
+$env:VAPID_PUBLIC_KEY = $pair.publicKey
+$env:VAPID_PRIVATE_KEY = $pair.privateKey
+$env:VAPID_SUBJECT = 'mailto:replace-with-your-contact@example.org'
+$env:WEB_PUSH_ENABLED = 'true'
+Remove-Variable pair
+```
+
+Replace the contact with an operator email URI or HTTPS contact URL. Run the backend from this shell with its usual database and JWT settings. Keep a stable pair in private backend configuration across restarts. Rotation requires re-subscribing browsers. Never commit credentials, print subscription JSON or forward secrets to Vite. Only the public key is available through the API. Missing or mismatched enabled credentials stop startup.
+
+Use HTTPS or a secure localhost context with a service worker, Notifications and PushManager support. A user gesture should request permission. Subscribe with userVisibleOnly and the decoded applicationServerKey, then register the browser JSON with a FAN or ADMIN bearer token. Register each chosen match separately. Refresh on browser subscription change. Remove the match opt-in before logout on shared devices. Unsubscribe the browser when no opt-ins remain. A provider can expire a device and the backend removes it on 404 or 410.
+
+**Docker handoff for the deployment owner.** Forward WEB_PUSH_ENABLED (default false), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT to the backend container only via its runtime environment. Ensure outbound DNS and HTTPS to the allowed browser services. No additional public port or proxy route is required. Compose and Azure configuration are managed separately.
+
+**Real-device acceptance.** With the browser integration installed, check the key endpoint over HTTPS, sign in, grant permission and opt into demo twice. Background the tab and compare the next wicket alert with the recorded ball. Verify a single visible alert, same-origin click handling, no alerts on ordinary balls or replay and no further alerts after opt-out. Test each supported browser family separately. The backend uses best-effort delivery with a 60-second freshness limit. See [failure handling](ARCHITECTURE.md#wicket-web-push).
 
 ### Native live feed
 
@@ -262,7 +284,8 @@ Run `.\mvnw.cmd clean test` from backend without PostgreSQL. Run `npm.cmd run bu
 - [x] Moderated backend chat, public history and rolling rate limits (mock provider verification)
 - [ ] Redis scaling
 - [x] Backend commentary, grounded Q&A and three-highlight innings summaries (mock provider verification)
-- [ ] Offline PWA, wicket notifications and voice questions
+- [x] Wicket Web Push backend and controlled delivery tests
+- [ ] Browser notification verification, offline PWA and voice questions
 
 See [TASKS.md](TASKS.md) for tracking and [ARCHITECTURE.md](ARCHITECTURE.md) for design decisions.
 
@@ -273,6 +296,10 @@ Register a local FAN or use the optional admin bootstrap above. No shared test c
 Phase 3 verification passed 14 database-independent tests and five integration tests on isolated PostgreSQL 18.1, plus the rollback SQL checks. Phase 4 adds the real ADMIN operation and tests it over HTTP.
 
 ## AI usage log
+
+### Wicket notification backend
+
+OpenAI Codex implemented opt-in, VAPID delivery, tests and documentation. Automated tests use synthetic browser keys and controlled transport. No AI inference is involved in alert content.
 
 ### Phase 10A
 

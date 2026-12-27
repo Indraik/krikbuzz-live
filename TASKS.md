@@ -94,6 +94,7 @@ M1–M6 and G2 cover backend contracts. M5, M6 and G2 verification used mocked p
 - [ ] M7 — Responsive UI and accessibility
 - [ ] G1 — Redis Pub/Sub across two instances
 - [x] G2 — AI innings summary with three highlights
-- [ ] Bonus — Wicket push notifications
+- [x] Bonus — Backend wicket Web Push, VAPID, match opt-ins and controlled delivery
+- [ ] Bonus — Verify wicket notifications on real browsers with the service worker and deployed backend
 - [ ] Bonus — Offline PWA scorecard
 - [ ] Bonus — Voice Ask the Match

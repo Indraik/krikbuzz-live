@@ -2,6 +2,50 @@
 
 Use the backend on port 8080 or the Vite /api proxy. Examples use illustrative IDs and timestamps. Responses use JSON. Match summaries, ball replay, scorecards, chat history and leaderboards are public. Personal predictions and submissions require a bearer token. Only manual simulation requires ADMIN. Unknown match IDs return 404. Public spectators can also subscribe via native WebSocket.
 
+## Wicket Web Push
+
+### GET /api/notifications/vapid-public-key
+
+Public HTTP 200. When enabled, use the unpadded base64url public key as the service worker PushManager applicationServerKey after decoding it to bytes.
+
+```json
+{"enabled":true,"publicKey":"BASE64URL_PUBLIC_KEY"}
+```
+
+Disabled deployments return `{"enabled":false,"publicKey":null}`. Hide the opt-in control in that case.
+
+### POST /api/matches/{id}/notifications/subscribe
+
+FAN or ADMIN bearer token and application/json. For `demo`, post to `/api/matches/demo/notifications/subscribe`. Use the browser's PushSubscription JSON. The optional expirationTime is ignored. Do not send a user ID, title, body or destination URL.
+
+```json
+{"endpoint":"https://fcm.googleapis.com/fcm/send/EXAMPLE","keys":{"p256dh":"BASE64URL_P256_PUBLIC_KEY","auth":"BASE64URL_AUTH_SECRET"}}
+```
+
+Use unpadded base64url for the 65-byte uncompressed P-256 point and 16-byte auth secret. Only standard HTTPS push paths on fcm.googleapis.com, updates.push.services.mozilla.com and web.push.apple.com are supported. No explicit port, userinfo, query, fragment or redirects. The backend rechecks the destination at delivery.
+
+HTTP 200 returns `{"subscribed":true}`. Repeating an owner's registration refreshes browser keys and retains a single opt-in per match. Another owner's endpoint returns 409. Disabled registration returns 503.
+
+### POST /api/matches/{id}/notifications/unsubscribe
+
+FAN or ADMIN bearer token and application/json.
+
+```json
+{"endpoint":"https://fcm.googleapis.com/fcm/send/EXAMPLE"}
+```
+
+HTTP 200 returns `{"subscribed":false}` even if the caller has no matching opt-in. Available when push is disabled. Only the JWT owner's match opt-in is removed. Both POST routes return 400 for invalid inputs, 401 for missing or invalid authentication and 404 for unknown matches with valid input. There is no subscription listing or user-triggered send API.
+
+### Browser push payload
+
+Only new committed wickets can trigger delivery. The worker receives encrypted Web Push independently of the score socket. Example after browser decryption
+
+```json
+{"type":"wicket","matchId":"demo","sessionId":10,"seq":1500,"title":"WICKET! Krikbuzz Live","body":"Rohit Sharma dismissed! IND 145/4 (16.2)","url":"/","tag":"wicket-demo-1500"}
+```
+
+Use the tag for notification replacement and restrict click navigation to this origin. A push may arrive late or be lost. Refresh scores via the existing scorecard and replay APIs.
+
 ## WebSocket /ws?matchId=demo&since=100
 
 Connect locally to `ws://localhost:8080/ws?matchId=demo&since=100`. In deployment use `wss://<host>/ws?matchId=demo&since=100` through a TLS endpoint forwarding WebSocket upgrades. No token, subscription message, STOMP framing or subprotocol is needed. The server sends one JSON **text frame per ball**, with the same fields, values and types as one element of the REST balls array. Chat, commentary, innings summaries and leaderboard snapshots share this connection. Dispatch on type before reading seq. There is no initial snapshot or replay-complete frame.

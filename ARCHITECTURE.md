@@ -96,6 +96,8 @@ erDiagram
   balls ||--o| commentaries : describes
   innings ||--o| innings_summaries : summarizes
   users ||--o{ push_subscriptions : registers
+  push_subscriptions ||--o{ push_match_opt_ins : enables
+  matches ||--o{ push_match_opt_ins : scopes
 ```
 
 ### Match lifetime and replay
@@ -112,6 +114,16 @@ Overs start at **1** in both balls and predictions. delivery_number starts at 1 
 - One prediction per (user_id, innings_id, over_number) is enforced by its unique index. Buckets are exactly 0-5, 6-10 and 11+. Unscored points and scored_at are both NULL. Settled points are 0, 3 or 10. Partial indexes cover pending predictions by innings and over, and scored rows by innings and user including points. Sum predictions for standings. There is no leaderboard table.
 - Store only approved chat messages of 1–500 characters. Moderation runs before insertion. Recent history uses match_id then descending created_at and id to break ties.
 - Unique ball_id limits commentary to one row per ball. Unique innings_id limits summaries to one per innings with three required highlights. Sources distinguish GENERATED, CACHED_AI and FALLBACK.
+
+## Wicket Web Push
+
+The public VAPID key route requires no login. Only authenticated FAN and ADMIN identities can register or remove their own devices. V2 keeps each endpoint unique. V7 links that existing row to each explicitly chosen match. Legacy devices start without consent. PostgreSQL serializes ownership changes with the endpoint uniqueness constraint and row locks. Removing the last opt-in prunes the device. Repeating a subscription preserves its cursor.
+
+SimulationService publishes BallCommittedEvent after commit. A wicket queues a reference on a dedicated dispatcher (32 waiting) with four isolated delivery workers (256 waiting). Saturated queues drop work without blocking publishers. The dispatcher reloads the dismissal via balls.dismissed_player_id and the innings batting team, reads the post-ball score and legal count, and scans device IDs in pages of 64. Neither replay nor historical reads publish events.
+
+Each opt-in starts at the match's current sequence. A conditional update advances its high-water mark before any network call. Duplicate and older sequences are suppressed across restarts. Workers recheck live membership on each attempt. No database transaction spans provider I/O. The design favors fresh alerts. Overload, a crash after claiming, or a newer alert overtaking a pending one can lose an alert. In-flight requests cannot be recalled. An uncertain network outcome can produce duplicate provider delivery on retry. The stable notification tag supports browser coalescing.
+
+The web-push library prepares VAPID and aes128gcm with Bouncy Castle and jose4j. Apache HttpClient 5 uses exact service URLs, a connection-time DNS resolver that rejects nonpublic addresses, default TLS hostname verification, four-second connection and response timeouts, no redirects, cookies or automatic retries. The remaining TTL is bounded by 60 seconds from delivery creation. I/O failures, 408, 429 and 5xx get at most one delayed retry. Only 404 and 410 remove the matching device and its opt-ins, conditional on unchanged keys. Other failures retain subscriptions. Never enable request body, wire, header or SQL bind tracing for this traffic.
 
 ## Continuous simulation
 

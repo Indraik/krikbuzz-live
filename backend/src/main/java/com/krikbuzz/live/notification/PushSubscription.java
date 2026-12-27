@@ -54,6 +54,10 @@ public class PushSubscription {
         this.user = user;
     }
 
+    String endpoint() { return endpoint; }
+    String publicKey() { return p256dh; }
+    String auth() { return auth; }
+
     public void setEndpoint(String endpoint) {
         this.endpoint = endpoint;
     }
