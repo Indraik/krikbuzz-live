@@ -86,6 +86,97 @@ self.addEventListener('message', (event) => {
   }
 });
 
+// Wicket Web Push handling — duplicate-safe and strictly same-origin on click.
+const seenWicketTags = new Set();
+
+function recordWicketTag(tag) {
+  if (seenWicketTags.has(tag)) return false;
+  seenWicketTags.add(tag);
+  if (seenWicketTags.size > 50) {
+    const oldest = seenWicketTags.values().next().value;
+    if (oldest !== undefined) seenWicketTags.delete(oldest);
+  }
+  return true;
+}
+
+function resolveSafeUrl(rawUrl) {
+  const origin = self.location.origin;
+  const fallback = origin + '/';
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return fallback;
+  const trimmed = rawUrl.trim();
+  if (trimmed.startsWith('//')) return fallback;
+  try {
+    const parsed = new URL(trimmed, origin);
+    if (parsed.origin !== origin) return fallback;
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return fallback;
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
+
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  let payload;
+  try {
+    payload = event.data.json();
+  } catch {
+    return;
+  }
+
+  if (
+    !payload ||
+    payload.type !== 'wicket' ||
+    typeof payload.matchId !== 'string' ||
+    typeof payload.title !== 'string' ||
+    !payload.title.trim() ||
+    typeof payload.body !== 'string' ||
+    !payload.body.trim() ||
+    typeof payload.tag !== 'string' ||
+    !payload.tag.trim()
+  ) {
+    return;
+  }
+
+  const tag = payload.tag.trim();
+  if (!recordWicketTag(tag)) return;
+
+  const targetUrl = resolveSafeUrl(payload.url);
+
+  event.waitUntil(
+    self.registration.getNotifications({ tag }).then((existing) => {
+      if (existing && existing.length > 0) return undefined;
+      return self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+        tag,
+        renotify: false,
+        data: { url: targetUrl, matchId: payload.matchId },
+      });
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = resolveSafeUrl(event.notification.data && event.notification.data.url);
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
+  );
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (!isCacheableStaticRequest(request)) {

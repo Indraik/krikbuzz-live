@@ -20,10 +20,15 @@ import { PreviewBanner } from '../components/PreviewBanner'
 import { SkipLink } from '../components/SkipLink'
 import { SwUpdateBanner } from '../components/SwUpdateBanner'
 import { ThemeToggle } from '../components/ThemeToggle'
+import {
+  WicketAlertsBell,
+  WicketAlertsPanelContent,
+} from '../components/WicketAlertsControl'
 import { Modal } from '../components/ui/Modal'
 import { UserMenu } from '../features/auth/UserMenu'
 import { useAuthStore } from '../stores/authStore'
 import { isDevPreviewAllowed, useDevPreviewStore } from '../stores/devPreviewStore'
+import { useNotificationStore } from '../stores/notificationStore'
 
 const DESKTOP_NAV_ITEMS = [
   { to: '/', label: 'Live Match', icon: Activity, end: true },
@@ -54,6 +59,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const previewLoading = useDevPreviewStore((s) => s.loading)
   const enablePreview = useDevPreviewStore((s) => s.enablePreview)
   const disablePreview = useDevPreviewStore((s) => s.disablePreview)
+  const cleanupAlertsOnLogout = useNotificationStore((s) => s.cleanupOnLogout)
 
   const [moreOpen, setMoreOpen] = useState(false)
 
@@ -93,6 +99,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               <ConnectionBadge isPreview={isDevPreviewAllowed && previewEnabled} />
             </div>
 
+            <WicketAlertsBell />
             <ThemeToggle />
 
             {authStatus === 'authenticated' && user ? (
@@ -266,7 +273,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
-                    logout()
+                    void cleanupAlertsOnLogout().finally(() => logout())
                   }}
                   className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] text-sm font-semibold text-[var(--danger)] cursor-pointer"
                 >
@@ -294,6 +301,10 @@ export function AppLayout({ children }: AppLayoutProps) {
                 </Link>
               </div>
             )}
+          </div>
+
+          <div className="border-t border-[var(--border)] pt-3">
+            <WicketAlertsPanelContent onNavigate={() => setMoreOpen(false)} />
           </div>
 
           <div className="border-t border-[var(--border)] pt-3 space-y-2.5">

@@ -1,11 +1,13 @@
 import { ChevronDown, LogOut, ShieldCheck, User as UserIcon } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAuthStore } from '../../stores/authStore'
+import { useNotificationStore } from '../../stores/notificationStore'
 import { Badge } from '../../components/ui/Badge'
 
 export function UserMenu() {
   const user = useAuthStore((s) => s.user)
   const logout = useAuthStore((s) => s.logout)
+  const cleanupAlertsOnLogout = useNotificationStore((s) => s.cleanupOnLogout)
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const menuId = useId()
@@ -94,7 +96,7 @@ export function UserMenu() {
               role="menuitem"
               onClick={() => {
                 setOpen(false)
-                logout()
+                void cleanupAlertsOnLogout().finally(() => logout())
               }}
               className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)] transition-colors cursor-pointer"
             >

@@ -14,6 +14,7 @@ import { useAiStore } from './stores/aiStore'
 import { useAuthStore } from './stores/authStore'
 import { useChatStore } from './stores/chatStore'
 import { useHealthStore, useMatchStore } from './stores/matchStore'
+import { useNotificationStore } from './stores/notificationStore'
 import { usePredictionStore } from './stores/predictionStore'
 import { usePwaStore } from './stores/pwaStore'
 
@@ -26,6 +27,7 @@ function AppBootstrap() {
   const resetPredictions = usePredictionStore((s) => s.reset)
   const resetChatAuthState = useChatStore((s) => s.resetAuthScopedState)
   const resetAskAuthState = useAiStore((s) => s.resetAuthScopedAsk)
+  const syncPushSubscription = useNotificationStore((s) => s.syncExistingSubscription)
   const initPwaListeners = usePwaStore((s) => s.initPwaListeners)
   const registerServiceWorker = usePwaStore((s) => s.registerServiceWorker)
   const isOnline = usePwaStore((s) => s.isOnline)
@@ -63,12 +65,21 @@ function AppBootstrap() {
   useEffect(() => {
     if (authStatus === 'authenticated') {
       void loadMyPredictions(DEFAULT_MATCH_ID)
+      void syncPushSubscription()
     } else if (authStatus === 'unauthenticated') {
       resetPredictions()
       resetChatAuthState()
       resetAskAuthState()
+      void syncPushSubscription()
     }
-  }, [authStatus, loadMyPredictions, resetPredictions, resetChatAuthState, resetAskAuthState])
+  }, [
+    authStatus,
+    loadMyPredictions,
+    resetPredictions,
+    resetChatAuthState,
+    resetAskAuthState,
+    syncPushSubscription,
+  ])
 
   return null
 }
