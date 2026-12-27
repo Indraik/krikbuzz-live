@@ -95,6 +95,7 @@ M1–M6 and G2 cover backend contracts. M5, M6 and G2 verification used mocked p
 - [ ] G1 — Redis Pub/Sub across two instances
 - [x] G2 — AI innings summary with three highlights
 - [x] Bonus — Backend wicket Web Push, VAPID, match opt-ins and controlled delivery
+- [x] Phase 11 deployment — Forward backend push settings and document stable VAPID setup.
 - [ ] Bonus — Verify wicket notifications on real browsers with the service worker and deployed backend
 - [ ] Bonus — Offline PWA scorecard
 - [ ] Bonus — Voice Ask the Match

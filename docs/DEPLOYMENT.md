@@ -182,3 +182,34 @@ Reconnect with SSH, return to the repository and repeat the sequence query and `
 - For database login failures check the original role names and secrets. Initialization scripts only run on an empty cluster. If setup was interrupted, inspect logs and role ownership before repair. Never reset the database to solve an authentication or Flyway error.
 - If health checks fail after an initial launch, inspect `sudo docker compose --env-file .env.production ps -a`. Resolve the cause and use the update script for application configuration changes. Docker health status alone does not restart an unhealthy running container.
 - The optional Redis profile only supplies an isolated container. There is no Redis integration or multi-instance fan-out in this phase.
+
+## 9. Phase 11 wicket alerts
+
+Deploy a revision containing both the Phase 11 backend and the production service worker. The application expects unpadded base64url P-256 keys and exposes the public key at `GET /api/notifications/vapid-public-key`. The deployment wiring alone cannot add these features. Existing installations default to push off.
+
+### One-time production setup
+
+On the VM, after section 3, use the existing checkout and its ignored `.env.production`. Never copy the example over a configured file. Keep the same Compose project and volumes. Do not run `down -v`. Avoid shell tracing, printing resolved Compose config or sharing env files, push endpoints or tokens.
+
+```bash
+cd "$HOME/krikbuzz-live"
+git check-ignore .env.production
+chmod 600 .env.production
+sudo apt-get install -y python3-cryptography
+/usr/bin/python3 deploy/enable-push.py
+sudo docker compose --env-file .env.production config --quiet
+```
+
+Run the helper once as the checkout owner. Enter a monitored email address. It sets WEB_PUSH_ENABLED=true, stores a fresh VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY and sets VAPID_SUBJECT to a mailto URI. It refuses existing keys or a populated subject. If already configured, skip generation and verify those four fields privately. Reuse the pair across restarts and releases. Changing the key may require users to unsubscribe and subscribe again. Only the public key goes to browsers. Never put private credentials in Vite, Git, cloud-init or image build arguments.
+
+For first launch use section 4. For a running stack use `bash deploy/update.sh` after bringing the reviewed code into the checkout as in section 6. This backs up PostgreSQL and updates the backend and Caddy, which serves the frontend. A container restart alone does not refresh environment settings. Expect a brief reconnect. Keep only Caddy ports 80 and 443 published. Allow outbound HTTPS to browser push services. No inbound push port is needed.
+
+### Test a real notification
+
+1. Run `bash deploy/health.sh`. In a normal Chrome or Edge profile open the deployed HTTPS origin, sign in and open the live demo match. Confirm the production worker is active and controlling the page in DevTools → Application → Service Workers. Reload once if necessary.
+2. Open the bell and click **Enable wicket alerts**, grant site and OS notification permission, and confirm the public-key request and subscription save succeed in Network. Expect `enabled: true` and a nonempty `publicKey` in the key response and a 2xx for `POST /api/matches/demo/notifications/subscribe`. Do not copy subscription payloads into logs.
+3. Minimize the subscribed window, keeping the browser running. Watch the same match in another profile without alerts. Wait for an actual simulator delivery with `wicket: true`. Record the match and sequence. Check for one matching OS notification, click it and verify Krikbuzz opens (the backend payload targets `/`). A synthetic DevTools push only exercises the worker.
+4. Reload the subscribed profile and confirm alerts remain enabled. Following the next normal backend redeploy, repeat without resubscribing. Click **Disable wicket alerts**, confirm `POST /api/matches/demo/notifications/unsubscribe` succeeds and verify no alert for the next new wicket.
+5. If delivery fails, check HTTPS, worker version, notification permissions, focus mode, subscription response, backend send status and outbound HTTPS. A 404 on the public-key endpoint warrants checking the deployed backend revision and Caddy routing. Check VAPID pairing and subject for 401/403, and resubscribe for expired push endpoints (404/410). Keep diagnostics redacted.
+
+To pause delivery, change only WEB_PUSH_ENABLED to false in the private file and run the update script. Keep the keys for re-enabling.
