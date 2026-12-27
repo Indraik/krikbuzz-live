@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorAlert } from '../../components/ui/ErrorAlert'
 import { Spinner } from '../../components/ui/Spinner'
+import { usePwaStore } from '../../stores/pwaStore'
 import { getUserInitials } from '../leaderboard/mappers'
 import { formatClockMinute } from '../match/matchUtils'
 import {
@@ -104,9 +105,10 @@ export function FanChatPanel({
     }
   }
 
+  const isOnline = usePwaStore((s) => s.isOnline)
   const remainingChars = MAX_CHAT_LENGTH - draft.length
   const isRateLimited = cooldownSec > 0
-  const canType = isAuthenticated && !unavailable && !sending
+  const canType = isOnline && isAuthenticated && !unavailable && !sending
   const canSubmit =
     canType &&
     !isRateLimited &&
@@ -318,11 +320,13 @@ export function FanChatPanel({
               onKeyDown={handleKeyDown}
               onChange={(e) => setDraft(e.target.value)}
               placeholder={
-                unavailable
-                  ? 'Fan chat is coming soon'
-                  : isRateLimited
-                    ? `Wait ${cooldownSec}s to send…`
-                    : 'Share a reaction… (Enter to send)'
+                !isOnline
+                  ? 'Offline — chat unavailable'
+                  : unavailable
+                    ? 'Fan chat is coming soon'
+                    : isRateLimited
+                      ? `Wait ${cooldownSec}s to send…`
+                      : 'Share a reaction… (Enter to send)'
               }
               className="min-w-0 flex-1 resize-none rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-subtle)] disabled:bg-[var(--surface-muted)] disabled:cursor-not-allowed"
             />
@@ -342,9 +346,11 @@ export function FanChatPanel({
 
           <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-subtle)]">
             <span>
-              {unavailable
-                ? 'Chat will open shortly.'
-                : 'Messages are moderated before appearing.'}
+              {!isOnline
+                ? 'Messages cannot be sent offline and are not queued.'
+                : unavailable
+                  ? 'Chat will open shortly.'
+                  : 'Messages are moderated before appearing.'}
             </span>
             <span
               className={`tabular-nums font-medium ${

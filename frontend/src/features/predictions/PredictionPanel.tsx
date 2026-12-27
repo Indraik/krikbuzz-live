@@ -15,6 +15,7 @@ import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorAlert } from '../../components/ui/ErrorAlert'
 import { Spinner } from '../../components/ui/Spinner'
+import { usePwaStore } from '../../stores/pwaStore'
 import {
   PREDICTION_BUCKETS,
   type MyPredictionsResponse,
@@ -132,10 +133,11 @@ export function PredictionPanel({
   showHistory = false,
 }: PredictionPanelProps) {
   const [selectedBucket, setSelectedBucket] = useState<PredictionBucket | null>(null)
+  const isOnline = usePwaStore((s) => s.isOnline)
 
   const state = resolveUiState({ loading, unavailable, isAuthenticated, data, selectedBucket })
   const activeBucket = data?.currentPrediction?.bucket ?? selectedBucket
-  const isInteractive = (state === 'open' || state === 'selected') && !submitting
+  const isInteractive = isOnline && (state === 'open' || state === 'selected') && !submitting
 
   const headingOver = data?.currentPrediction?.over ?? data?.eligibleOver ?? null
   const headingInnings = data?.currentPrediction?.innings ?? data?.innings ?? null
@@ -340,11 +342,13 @@ export function PredictionPanel({
           <Button
             type="button"
             variant="primary"
-            disabled={!selectedBucket || submitting}
+            disabled={!isOnline || !selectedBucket || submitting}
             onClick={() => void handleConfirm()}
             className="w-full"
           >
-            {submitting ? (
+            {!isOnline ? (
+              'Offline — predictions paused'
+            ) : submitting ? (
               <Spinner size={16} label="Confirming prediction…" />
             ) : selectedBucket ? (
               `Confirm prediction: ${selectedBucket} runs${isPreview ? ' (preview)' : ''}`
@@ -353,7 +357,9 @@ export function PredictionPanel({
             )}
           </Button>
           <p className="text-[11px] text-[var(--text-subtle)] text-center tabular-nums">
-            Exact bucket: <strong>+10</strong> · Adjacent: <strong>+3</strong> · Miss: <strong>+0</strong>
+            {!isOnline
+              ? 'Predictions are not queued offline.'
+              : 'Exact bucket: +10 · Adjacent: +3 · Miss: +0'}
           </p>
         </div>
       )}

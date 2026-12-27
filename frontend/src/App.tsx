@@ -15,6 +15,7 @@ import { useAuthStore } from './stores/authStore'
 import { useChatStore } from './stores/chatStore'
 import { useHealthStore, useMatchStore } from './stores/matchStore'
 import { usePredictionStore } from './stores/predictionStore'
+import { usePwaStore } from './stores/pwaStore'
 
 function AppBootstrap() {
   const restoreSession = useAuthStore((s) => s.restoreSession)
@@ -25,6 +26,23 @@ function AppBootstrap() {
   const resetPredictions = usePredictionStore((s) => s.reset)
   const resetChatAuthState = useChatStore((s) => s.resetAuthScopedState)
   const resetAskAuthState = useAiStore((s) => s.resetAuthScopedAsk)
+  const initPwaListeners = usePwaStore((s) => s.initPwaListeners)
+  const registerServiceWorker = usePwaStore((s) => s.registerServiceWorker)
+  const isOnline = usePwaStore((s) => s.isOnline)
+  const retryMatch = useMatchStore((s) => s.retry)
+
+  useEffect(() => {
+    const cleanup = initPwaListeners()
+    registerServiceWorker()
+    return cleanup
+  }, [initPwaListeners, registerServiceWorker])
+
+  // Recover live connection and scorecard automatically when returning online.
+  useEffect(() => {
+    if (isOnline && useMatchStore.getState().isOfflineSnapshot) {
+      void retryMatch(DEFAULT_MATCH_ID)
+    }
+  }, [isOnline, retryMatch])
 
   useEffect(() => {
     void restoreSession()

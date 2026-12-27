@@ -15,6 +15,7 @@ import { Button } from '../../components/ui/Button'
 import { ErrorAlert } from '../../components/ui/ErrorAlert'
 import { Spinner } from '../../components/ui/Spinner'
 import { useSpeechRecognition } from '../../hooks/useSpeechRecognition'
+import { usePwaStore } from '../../stores/pwaStore'
 import type { AskMessage } from '../../types/ask'
 import { getSuggestedQuestions } from './mappers'
 
@@ -59,8 +60,9 @@ export function AskMatchPanel({
     }
   }, [messages.length, loading])
 
+  const isOnline = usePwaStore((s) => s.isOnline)
   const suggestions = getSuggestedQuestions(innings)
-  const canSubmit = isAuthenticated && !loading && question.trim().length > 0 && Boolean(onAsk)
+  const canSubmit = isOnline && isAuthenticated && !loading && question.trim().length > 0 && Boolean(onAsk)
 
   const submitQuestion = async (raw: string) => {
     if (!onAsk || loading) return
@@ -135,7 +137,7 @@ export function AskMatchPanel({
             <button
               key={item}
               type="button"
-              disabled={!isAuthenticated || loading}
+              disabled={!isOnline || !isAuthenticated || loading}
               onClick={() => {
                 setQuestion(item)
                 if (isAuthenticated && !loading && onAsk) {
@@ -271,9 +273,13 @@ export function AskMatchPanel({
               type="text"
               value={question}
               maxLength={500}
-              disabled={loading}
+              disabled={!isOnline || loading}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Ask about scores, batters, bowlers, or overs…"
+              placeholder={
+                !isOnline
+                  ? 'Offline — reconnect to ask questions'
+                  : 'Ask about scores, batters, bowlers, or overs…'
+              }
               className="min-w-0 flex-1 min-h-[44px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm text-[var(--text)] placeholder:text-[var(--text-subtle)] hover:border-[var(--border-strong)] disabled:bg-[var(--surface-muted)]"
             />
             <Button

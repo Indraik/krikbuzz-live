@@ -14,8 +14,11 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { BrandLogo } from '../components/BrandLogo'
 import { ConnectionBadge } from '../components/ConnectionBadge'
+import { InstallAppButton } from '../components/InstallAppButton'
+import { OfflineBanner } from '../components/OfflineBanner'
 import { PreviewBanner } from '../components/PreviewBanner'
 import { SkipLink } from '../components/SkipLink'
+import { SwUpdateBanner } from '../components/SwUpdateBanner'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Modal } from '../components/ui/Modal'
 import { UserMenu } from '../features/auth/UserMenu'
@@ -116,6 +119,8 @@ export function AppLayout({ children }: AppLayoutProps) {
         </div>
       </header>
 
+      <SwUpdateBanner />
+      <OfflineBanner />
       <PreviewBanner />
 
       {sessionNotice && (
@@ -165,6 +170,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                 {previewEnabled ? 'Exit preview' : 'Preview mode'}
               </button>
             )}
+            <InstallAppButton compact />
             <ConnectionBadge showRetry isPreview={isDevPreviewAllowed && previewEnabled} />
           </div>
         </div>
@@ -298,6 +304,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               <ConnectionBadge showRetry isPreview={isDevPreviewAllowed && previewEnabled} />
               <ThemeToggle showLabel />
             </div>
+            <InstallAppButton showMobileHint />
             {isDevPreviewAllowed && (
               <button
                 type="button"

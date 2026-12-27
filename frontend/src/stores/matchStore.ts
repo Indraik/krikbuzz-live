@@ -16,6 +16,7 @@ import {
 } from '../features/match/liveSync'
 import { isApiScorecardResponse, mapAnnouncementText } from '../features/match/mappers'
 import { MatchWebSocketManager } from '../services/matchWebSocket'
+import { loadOfflineScorecard, saveOfflineScorecard } from '../services/offlineScorecardDb'
 import type { HealthStatus, SocketConnectionStatus, SyncTransport } from '../types/common'
 import type {
   ApiBallEvent,
@@ -65,6 +66,7 @@ interface MatchLiveState {
   matchesList: ApiMatchSummary[]
   initialLoading: boolean
   refreshing: boolean
+  isOfflineSnapshot: boolean
   error: string | null
   connectionStatus: SocketConnectionStatus
   connectionTransport: SyncTransport
@@ -163,7 +165,8 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
       if (activeMatchId !== matchId || !isApiScorecardResponse(scorecard)) return
       const result = applyScorecardSnapshot(get().sync, scorecard)
       if (result.applied) {
-        set({ sync: result.state, error: null })
+        set({ sync: result.state, error: null, isOfflineSnapshot: false })
+        void saveOfflineScorecard(scorecard)
       }
     } catch {
       // Preserve existing live state during transient refresh failures.
@@ -407,8 +410,10 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
       set({
         sync: applied.state,
         initialLoading: false,
+        isOfflineSnapshot: false,
         error: null,
       })
+      void saveOfflineScorecard(scorecard)
 
       const knownKeys = collectKnownBallKeys(applied.state.feedBalls, applied.state.recentBalls)
       useAiStore.getState().syncSession(matchId, scorecard.match.sessionId)
@@ -428,9 +433,32 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
       if (reqId !== snapshotRequestId) return
       const normalized = normalizeApiError(err, 'Unable to load match data right now.')
       const isOffline = !navigator.onLine || normalized.isNetworkError
+
+      // Fall back to verified IndexedDB public scorecard when offline / unreachable.
+      if (isOffline && !get().sync.hasSnapshot) {
+        const cached = await loadOfflineScorecard(matchId)
+        if (reqId !== snapshotRequestId) return
+        if (cached && isApiScorecardResponse(cached.scorecard)) {
+          const restored = applyScorecardSnapshot(get().sync, cached.scorecard, cached.savedAt)
+          set({
+            sync: { ...restored.state, lastUpdatedAt: cached.savedAt },
+            initialLoading: false,
+            isOfflineSnapshot: true,
+            error: null,
+            connectionStatus: 'OFFLINE',
+            connectionTransport: 'none',
+            connectionMessage: "You're offline. Showing the last saved score.",
+          })
+          return
+        }
+      }
+
       set({
         initialLoading: false,
-        error: normalized.message,
+        isOfflineSnapshot: false,
+        error: isOffline
+          ? "You're offline and no saved scorecard is available yet. Connect once to save it."
+          : normalized.message,
         connectionStatus: isOffline ? 'OFFLINE' : 'ERROR',
         connectionTransport: 'none',
         connectionMessage: normalized.message,
@@ -443,6 +471,7 @@ export const useMatchStore = create<MatchLiveState>((set, get) => {
     matchesList: [],
     initialLoading: false,
     refreshing: false,
+    isOfflineSnapshot: false,
     error: null,
     connectionStatus: 'CONNECTING',
     connectionTransport: 'none',
