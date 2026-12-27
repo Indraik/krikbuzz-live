@@ -9,7 +9,7 @@ public class DeliveryGenerator {
     private final RandomGenerator random;
 
     public DeliveryGenerator() {
-        this(RandomGenerator.getDefault());
+        this(new java.util.Random());
     }
 
     DeliveryGenerator(RandomGenerator random) {
