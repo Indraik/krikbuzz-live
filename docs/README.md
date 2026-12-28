@@ -1,3 +1,8 @@
-# Documentation
+# Krikbuzz Live documentation
 
-See [architecture](../ARCHITECTURE.md) for the design, [development rules](../AGENTS.md) for API contracts and [tasks](../TASKS.md) for progress.
+- [Setup and live demo](../README.md)
+- [System architecture and scaling plan](../ARCHITECTURE.md)
+- [HTTP, WebSocket and push contracts](API.md)
+- [Azure deployment and recovery](DEPLOYMENT.md)
+- [Test commands and production results](../tests/README.md)
+- [Submission checklist](../TASKS.md)

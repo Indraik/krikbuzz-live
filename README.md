@@ -1,19 +1,43 @@
 # Krikbuzz Live
 
-Mobile-first cricket match centre for the India AI Open Full Stack Developer competition. Phase 4 adds continuous T20 scoring, replay and scorecard APIs alongside signup, login and current-user lookup. Phase 5 streams committed balls over native WebSockets. Phase 6 adds predictions and live session standings. Phase 7 adds persistent moderated chat. Phase 8 adds ball commentary, grounded questions and three-highlight innings summaries. See the [HTTP and WebSocket contract](docs/API.md). Public `GET /api/health` returns HTTP 200 and `{"status":"ok"}`.
+**[Open the live demo](https://krikbuzz-live-indra.malaysiawest.cloudapp.azure.com)** · [Architecture](ARCHITECTURE.md) · [API](docs/API.md) · [Test evidence](tests/README.md) · [Azure deployment](docs/DEPLOYMENT.md)
+
+Follow a simulated India vs Australia T20 match ball by ball. Predict the next over, compare standings, chat with fans and ask questions grounded in the scorecard. The simulator keeps playing through innings changes, match rollover and browser disconnects.
+
+**Test login** · Watch as a guest or choose **Sign up** to create a fresh FAN account with your own email and a unique password. Sign in with that account to predict, post or ask a question. No shared account or administrator access is required.
+
+## What works
+
+| Requirement | Implementation | Evidence |
+| --- | --- | --- |
+| M1 · Authentication and roles | Implemented with JWT, FAN and ADMIN | Production signup and role logins |
+| M2 · Live scoring | Implemented with persistent T20 sessions | Production score updates and rollover |
+| M3 · Native WebSocket and replay | Implemented with sequence-based recovery | Production load and reconnect checks |
+| M4 · Predictions and leaderboard | Implemented with transactional settlement | Two correct production picks earned 20 points |
+| M5 · Moderated chat | Implemented with persistence and rate limits | Production two-user chat, rejection and throttling |
+| M6 · Commentary and grounded Q&A | Implemented with constrained provider output | Production updates, answers, refusal and diagnostic activity |
+| M7 · Responsive mobile UI | Implemented in React | Public guest scoreboard exercised, device coverage varies |
+| G1 · Multi-instance Redis fan-out | **Not implemented** | One application instance |
+| G2 · Three-highlight innings summary | Implemented | Local integration tests with controlled providers |
+| Bonus · Offline scorecard PWA | Implemented | Local reload and recovery verified |
+| Bonus · Voice Ask | Implemented | Real microphone verification pending |
+| Bonus · Wicket Web Push | Implemented | Controlled delivery passed, external delivery pending |
+
+On December 27, 2026 the developer measured **1,000 of 1,000** expected deliveries across 50 production clients, with 106 ms p95 latency and 9/9 reconnect payloads matching REST. See [measurement conditions and manual checks](tests/README.md#production-evidence).
 
 ## Stack
 
-- Java 21 target, Spring Boot 4.2.0, Maven Wrapper, MVC, Security, native WebSocket, Bean Validation, JPA, PostgreSQL and Flyway. Tests use JUnit Jupiter 5.14.4 and Mockito is available through the test starters.
-- React, TypeScript, Vite, Tailwind CSS, React Router, Axios, Zustand and Lucide React. Use npm with the committed dependency lockfile.
-
-## Single-VM deployment
-
-See the [Ubuntu 24.04 Azure guide](docs/DEPLOYMENT.md) for Docker Engine, Compose, DNS, Caddy HTTPS and WSS, private PostgreSQL, daily AI quotas, backups and updates. Production reads the ignored .env.production file through Compose. Only Caddy publishes ports. Deployment is manual.
+- **Client** · React 19, TypeScript 6, Vite 8, Tailwind CSS 4, Zustand, native WebSocket, service worker and IndexedDB.
+- **Server** · Java 21, Spring Boot 4.2.0, MVC, Security, JPA, Flyway, PostgreSQL 18 and Maven Wrapper.
+- **Operations** · Docker Compose on a single Azure VM, with Caddy serving the frontend and terminating HTTPS and WSS. See the [deployment and backup guide](docs/DEPLOYMENT.md).
 
 ## Local setup
 
-Use JDK 21 or 22 with JAVA_HOME set, Node.js 22.19 or compatible, npm and PostgreSQL (verified on 18.1). Use a dedicated database named `krikbuzz` owned by your local application role. Flyway needs schema creation privileges. If the database does not exist, run the following with PostgreSQL tools on PATH and a role with CREATEDB permission.
+Clone the [repository](https://github.com/Indraik/krikbuzz-live) and open its root in PowerShell. Install JDK 21 or 22 with JAVA_HOME set, Node.js 22.19 with npm and PostgreSQL 18 with its command-line tools on PATH. Maven is supplied by the wrapper.
+
+### PostgreSQL
+
+Use a dedicated local login with database creation privileges. To create one, run `createuser -U postgres -P --createdb krikbuzz_dev` and choose a password. Use that role when prompted. Skip database creation if the dedicated database already exists.
 
 ```powershell
 $owner = Read-Host 'PostgreSQL application role'
@@ -41,6 +65,128 @@ $env:JWT_SECRET = [Convert]::ToBase64String($key)
 ```
 
 The backend listens on port 8080. In another terminal run `curl.exe -i http://localhost:8080/api/health`. On Linux use `sh mvnw` in place of `.\mvnw.cmd` with the same environment variables exported.
+
+### Frontend
+
+From the repository root in a second PowerShell terminal run
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api to http://localhost:8080 and /ws to ws://localhost:8080 with upgrades enabled. The WebSocket upgrade is public for spectators. If the backend is stopped, the page shows a retry action.
+
+## Tests
+
+From the repository root in PowerShell
+
+```powershell
+cd backend
+.\mvnw.cmd clean test
+cd ../frontend
+node --experimental-strip-types --test tests/*.test.ts
+npm.cmd run lint
+npm.cmd run build
+```
+
+Latest local results were **99 backend tests** (66 default and 33 opt-in integration tests) and **51 frontend tests**. Run the [isolated PostgreSQL suites](tests/README.md#backend) separately to reproduce the backend total. The frontend has no npm test script. Offline reload and recovery were checked separately using a production build.
+
+## API overview
+
+| Access | Contract |
+| --- | --- |
+| Public | GET /api/health, POST /api/auth/signup and /api/auth/login |
+| Public | GET /api/matches and /api/matches/demo/scorecard |
+| Public | GET /api/matches/demo/balls?since=0 and native /ws?matchId=demo&since=0 |
+| Public | GET leaderboard, chat history, commentary and completed innings summaries under /api/matches/demo |
+| FAN or ADMIN | GET /api/auth/me and /api/matches/demo/predictions/me |
+| FAN or ADMIN | POST predictions, chat, ask and notification opt-in or opt-out under /api/matches/demo |
+| ADMIN | POST /api/matches/demo/simulate and GET /api/ai/diagnostics |
+
+See [request bodies, response examples and replay rules](docs/API.md). Use the local [authentication examples](#authentication-examples) before trying authenticated examples.
+
+## Known limitations
+
+The live feed is simulated. One backend process admits at most 128 concurrent socket writers. Redis fan-out and the [100,000-fan design](ARCHITECTURE.md#scaling-to-100000-fans) are future work. The offline view is a saved snapshot. Speech and push depend on browser support and permission. Chat that requires moderation returns 503 when providers are unavailable.
+
+## AI usage disclosure
+
+- ChatGPT assisted planning, implementation prompts, architecture decisions, debugging, verification guidance and documentation review.
+- OpenAI Codex assisted backend implementation, migrations, testing, deployment preparation, debugging and documentation.
+- Gemini through Antigravity assisted the React UI, frontend integration, browser testing, PWA, push notifications and debugging.
+
+At runtime, Groq and Gemini APIs support moderation, commentary, question classification and innings summaries. Recorded deliveries supply the statistics. The backend validates constrained selections, renders answers from facts and refuses unsupported questions. Commentary labels distinguish fresh provider selections (`GENERATED`), validated pattern reuse (`CACHED_AI`) and deterministic wording (`FALLBACK`). Minute and daily budgets reserve interactive capacity. Provider activity alone cannot establish the source of a particular line.
+
+## Technical reference
+
+### Environment variables
+
+| Name | Purpose |
+| --- | --- |
+| DB_URL | Required PostgreSQL JDBC URL |
+| DB_USERNAME | Required database role |
+| DB_PASSWORD | Required local database password |
+| SIMULATOR_ENABLED | Automatic demo scheduling, default true |
+| SIMULATOR_INTERVAL_MS | Positive delivery interval in milliseconds, default 2500 |
+| JWT_SECRET | Required standard Base64 encoding of at least 32 cryptographically random bytes |
+| JWT_EXPIRATION_SECONDS | Optional positive integer, default 86400 (24 hours) |
+| ADMIN_EMAIL | Optional bootstrap account email |
+| ADMIN_PASSWORD | Optional bootstrap password, same policy as signup |
+| ADMIN_NAME | Optional bootstrap display name |
+| CORS_ALLOWED_ORIGINS | Comma-separated exact origins, default http://localhost:5173 |
+| GROQ_API_KEY | Primary backend moderation key |
+| GROQ_MODEL | Default openai/gpt-oss-20b |
+| GEMINI_API_KEY | Fallback backend key, also usable alone |
+| GEMINI_MODEL | Default gemini-3.6-flash |
+| AI_MODERATION_ENABLED | Default true. False prevents AI calls and approvals |
+| AI_TIMEOUT_MS | Per provider, 1–15000 ms, default 4000 |
+| GROQ_RPM | Rolling 60-second request cap for Groq, default 8 |
+| GROQ_RPD | Groq daily cap, default 80 |
+| GEMINI_RPM | Rolling 60-second request cap for Gemini, default 4 |
+| GEMINI_RPD | Gemini daily cap, default 20 |
+| AI_CHAT_CONCURRENCY | Chat provider workers, default 8 |
+| AI_ASK_CONCURRENCY | Interactive question workers, default 4 |
+| AI_BACKGROUND_CONCURRENCY | Background provider workers, default 2 |
+| WEB_PUSH_ENABLED | Defaults to false |
+| VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT | Required only when push is enabled |
+| REDIS_URL | Reserved for Pub/Sub |
+
+Leave reserved values empty. Keep secrets out of the frontend, including all VITE_ variables.
+
+Use a stable signing key shared by the backend instances of a single environment. Generating a new key invalidates previous tokens. Startup rejects missing, malformed or undersized keys. Omit optional variables to use defaults.
+
+### Optional administrator
+
+To provision a new admin, set all three variables in the backend terminal before starting the application.
+
+```powershell
+$env:ADMIN_NAME = Read-Host 'Admin name'
+$env:ADMIN_EMAIL = Read-Host 'Admin email'
+$env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Admin password' -AsSecureString)).Password
+```
+
+Missing or blank values disable bootstrap. Invalid complete settings fail startup. An existing account retains its password, name and role, including a FAN with the same email. Remove the three variables from the startup environment after provisioning. There is no seeded password.
+
+### Authentication examples
+
+In another PowerShell terminal, register a fresh test account. Use a nonblank name of up to 100 characters, a valid email of up to 254 characters and a nonblank password of at least 8 characters and at most 72 UTF-8 bytes. Password whitespace is preserved. The commands keep tokens out of console output.
+
+```powershell
+$base = 'http://localhost:8080/api/auth'
+$email = Read-Host 'New test email'
+$password = [System.Net.NetworkCredential]::new('', (Read-Host 'Test password' -AsSecureString)).Password
+$signup = @{ name = 'Indra'; email = $email; password = $password } | ConvertTo-Json
+$registered = Invoke-RestMethod -Method Post -Uri "$base/signup" -ContentType 'application/json; charset=utf-8' -Body $signup
+$registered.user
+$login = @{ email = $email; password = $password } | ConvertTo-Json
+$session = Invoke-RestMethod -Method Post -Uri "$base/login" -ContentType 'application/json; charset=utf-8' -Body $login
+Invoke-RestMethod -Uri "$base/me" -Headers @{ Authorization = "Bearer $($session.token)" }
+Remove-Variable password, signup, login, registered, session
+```
+
+Signup returns 201 with a token and FAN user. Login returns 200 with a fresh token and the same safe user shape. GET /api/auth/me returns id, email, name and role directly. Use HTTPS outside local development. Send tokens only in the Authorization header. Validation errors return 400, invalid credentials or bearer tokens 401, forbidden operations 403 and duplicate email 409. See [role enforcement](ARCHITECTURE.md#authentication-and-authorization).
 
 ### PostgreSQL verification
 
@@ -174,7 +320,7 @@ Replace the contact with an operator email URI or HTTPS contact URL. Run the bac
 
 Use HTTPS or a secure localhost context with a service worker, Notifications and PushManager support. A user gesture should request permission. Subscribe with userVisibleOnly and the decoded applicationServerKey, then register the browser JSON with a FAN or ADMIN bearer token. Register each chosen match separately. Refresh on browser subscription change. Remove the match opt-in before logout on shared devices. Unsubscribe the browser when no opt-ins remain. A provider can expire a device and the backend removes it on 404 or 410.
 
-**Docker handoff for the deployment owner.** Forward WEB_PUSH_ENABLED (default false), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT to the backend container only via its runtime environment. Ensure outbound DNS and HTTPS to the allowed browser services. No additional public port or proxy route is required. Compose and Azure configuration are managed separately.
+Compose forwards the four push variables to the backend. Allow outbound DNS and HTTPS for browser push services.
 
 **Real-device acceptance.** With the browser integration installed, check the key endpoint over HTTPS, sign in, grant permission and opt into demo twice. Background the tab and compare the next wicket alert with the recorded ball. Verify a single visible alert, same-origin click handling, no alerts on ordinary balls or replay and no further alerts after opt-out. Test each supported browser family separately. The backend uses best-effort delivery with a 60-second freshness limit. See [failure handling](ARCHITECTURE.md#wicket-web-push).
 
@@ -190,155 +336,3 @@ socket.onmessage = event => console.log(JSON.parse(event.data))
 ```
 
 Handle messages by type. Only ball messages change the cursor. Merge chat frames and REST history by message ID on connection and reconnect. Replace standings on leaderboard messages and refresh the REST leaderboard on reconnect. Reconnect using the last sequence actually applied. The server replays subsequent deliveries before continuing live. Omit since for full history. Spectators need no JWT. Production origins use CORS_ALLOWED_ORIGINS. Terminate TLS at the server or a WebSocket-capable reverse proxy and forward the HTTP upgrade. Use one backend instance until shared fan-out is implemented. See [ordering and limits](ARCHITECTURE.md#ordered-handover) and [repeatable tests](tests/README.md).
-
-### Frontend
-
-From the repository root in a second PowerShell terminal run
-
-```powershell
-cd frontend
-npm.cmd ci
-npm.cmd run dev
-```
-
-Open the URL printed by Vite (normally http://localhost:5173). Vite proxies /api to http://localhost:8080 and /ws to ws://localhost:8080 with upgrades enabled. The WebSocket upgrade is public for spectators. If the backend is stopped, the page shows a retry action.
-
-### Environment variables
-
-| Name | Purpose |
-| --- | --- |
-| DB_URL | Required PostgreSQL JDBC URL |
-| DB_USERNAME | Required database role |
-| DB_PASSWORD | Required local database password |
-| SIMULATOR_ENABLED | Automatic demo scheduling, default true |
-| SIMULATOR_INTERVAL_MS | Positive delivery interval in milliseconds, default 2500 |
-| JWT_SECRET | Required standard Base64 encoding of at least 32 cryptographically random bytes |
-| JWT_EXPIRATION_SECONDS | Optional positive integer, default 86400 (24 hours) |
-| ADMIN_EMAIL | Optional bootstrap account email |
-| ADMIN_PASSWORD | Optional bootstrap password, same policy as signup |
-| ADMIN_NAME | Optional bootstrap display name |
-| CORS_ALLOWED_ORIGINS | Comma-separated exact origins, default http://localhost:5173 |
-| GROQ_API_KEY | Primary backend moderation key |
-| GROQ_MODEL | Default openai/gpt-oss-20b |
-| GEMINI_API_KEY | Fallback backend key, also usable alone |
-| GEMINI_MODEL | Default gemini-3.6-flash |
-| AI_MODERATION_ENABLED | Default true. False prevents AI calls and approvals |
-| AI_TIMEOUT_MS | Per provider, 1–15000 ms, default 4000 |
-| GROQ_RPM | Rolling 60-second request cap for Groq, default 8 |
-| GROQ_RPD | Groq daily cap, default 80 |
-| GEMINI_RPM | Rolling 60-second request cap for Gemini, default 4 |
-| GEMINI_RPD | Gemini daily cap, default 20 |
-| AI_CHAT_CONCURRENCY | Chat provider workers, default 8 |
-| AI_ASK_CONCURRENCY | Interactive question workers, default 4 |
-| AI_BACKGROUND_CONCURRENCY | Background provider workers, default 2 |
-| REDIS_URL | Reserved for Pub/Sub |
-
-Leave reserved values empty. Keep secrets out of the frontend, including all VITE_ variables.
-
-Use a stable signing key shared by the backend instances of a single environment. Generating a new key invalidates previous tokens. Startup rejects missing, malformed or undersized keys. Omit optional variables to use defaults.
-
-### Optional administrator
-
-To provision a new admin, set all three variables in the backend terminal before starting the application.
-
-```powershell
-$env:ADMIN_NAME = Read-Host 'Admin name'
-$env:ADMIN_EMAIL = Read-Host 'Admin email'
-$env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Admin password' -AsSecureString)).Password
-```
-
-Missing or blank values disable bootstrap. Invalid complete settings fail startup. An existing account retains its password, name and role, including a FAN with the same email. Remove the three variables from the startup environment after provisioning. There is no seeded password.
-
-### Authentication examples
-
-In another PowerShell terminal, register a fresh test account. Use a nonblank name of up to 100 characters, a valid email of up to 254 characters and a nonblank password of at least 8 characters and at most 72 UTF-8 bytes. Password whitespace is preserved. The commands keep tokens out of console output.
-
-```powershell
-$base = 'http://localhost:8080/api/auth'
-$email = Read-Host 'New test email'
-$password = [System.Net.NetworkCredential]::new('', (Read-Host 'Test password' -AsSecureString)).Password
-$signup = @{ name = 'Indra'; email = $email; password = $password } | ConvertTo-Json
-$registered = Invoke-RestMethod -Method Post -Uri "$base/signup" -ContentType 'application/json; charset=utf-8' -Body $signup
-$registered.user
-$login = @{ email = $email; password = $password } | ConvertTo-Json
-$session = Invoke-RestMethod -Method Post -Uri "$base/login" -ContentType 'application/json; charset=utf-8' -Body $login
-Invoke-RestMethod -Uri "$base/me" -Headers @{ Authorization = "Bearer $($session.token)" }
-Remove-Variable password, signup, login, registered, session
-```
-
-Signup returns 201 with a token and FAN user. Login returns 200 with a fresh token and the same safe user shape. GET /api/auth/me returns id, email, name and role directly. Use HTTPS outside local development. Send tokens only in the Authorization header. Validation errors return 400, invalid credentials or bearer tokens 401, forbidden operations 403 and duplicate email 409. See [role enforcement](ARCHITECTURE.md#authentication-and-authorization).
-
-## Development commands
-
-Run `.\mvnw.cmd clean test` from backend without PostgreSQL. Run `npm.cmd run build` and `npm.cmd run lint` from frontend. See [manual checks](tests/README.md) for browser scenarios.
-
-## Feature completion
-
-- [x] Public health check and default protection for other paths
-- [x] Responsive connectivity page with loading, retry and light/dark themes
-- [x] PostgreSQL schema, Flyway migrations, JPA repositories and demo fixture
-- [x] Backend authentication and FAN/ADMIN role enforcement
-- [x] Continuous T20 simulation, live scoring, REST replay and scorecard
-- [x] Native WebSocket fan-out, ordered replay and reconnect on one backend instance
-- [x] Next-over predictions and live session leaderboard
-- [x] Moderated backend chat, public history and rolling rate limits (mock provider verification)
-- [ ] Redis scaling
-- [x] Backend commentary, grounded Q&A and three-highlight innings summaries (mock provider verification)
-- [x] Wicket Web Push backend and controlled delivery tests
-- [ ] Browser notification verification, offline PWA and voice questions
-
-See [TASKS.md](TASKS.md) for tracking and [ARCHITECTURE.md](ARCHITECTURE.md) for design decisions.
-
-## Test login
-
-Register a local FAN or use the optional admin bootstrap above. No shared test credentials are published.
-
-Phase 3 verification passed 14 database-independent tests and five integration tests on isolated PostgreSQL 18.1, plus the rollback SQL checks. Phase 4 adds the real ADMIN operation and tests it over HTTP.
-
-## AI usage log
-
-### Wicket notification backend
-
-OpenAI Codex implemented opt-in, VAPID delivery, tests and documentation. Automated tests use synthetic browser keys and controlled transport. No AI inference is involved in alert content.
-
-### Phase 10A
-
-OpenAI Codex updated grounded questions, commentary reuse, quotas and provider diagnostics. Local PostgreSQL checks used scheduled deliveries for settlement and mock inference for AI coverage. See [verification instructions and evidence](tests/README.md#phase-10a-verification) for the interactive ADMIN probe. Live provider responses remain unverified.
-
-Phase 1 used OpenAI Codex to invoke Spring Initializr and create-vite, adapt the scaffolds, write configuration, health and security code, tests, UI, SVG assets and documentation, and run Maven and npm checks. No runtime AI integration or API keys were used.
-
-Phase 2 used OpenAI Codex to design migrations and illustrative lineups, implement persistence mappings and repositories, write and run unit, startup and SQL checks against an isolated PostgreSQL instance, and update the architecture and competition checklist. No runtime AI features were added.
-
-Phase 3 used OpenAI Codex to implement and test Spring Security JWT authentication, role enforcement, account creation, admin provisioning and sanitized errors, investigate Maven metadata warnings and update documentation. No runtime AI calls were added.
-
-Phase 4 used OpenAI Codex for scoring rules, migration V4, transactional scheduling, match DTOs, REST APIs, after-commit events, tests and documentation. Match outcomes are simulated locally with weighted random generation. No runtime AI or WebSocket transport is involved.
-
-### Phase 4 verification
-
-On an isolated PostgreSQL 18.1 cluster, the first 20 automatic deliveries produced 23/1 from 19 legal balls. The 19 measured intervals ranged from 2305 to 2621 ms and averaged 2546.8 ms. The restarted process continued session 1 at sequence 22 after sequence 21 committed during shutdown. A separate accelerated run completed games at sequences 246 and 495 and entered a third session. Outcomes vary with random generation.
-
-### Phase 5 verification
-
-A same-host Node.js test observed 50 real native WebSocket clients over 20 automatic deliveries each. All 1,000 deliveries matched REST replay. Latency from pre-insert timestamp through receipt averaged 37.059 ms, p95 was 117 ms and the maximum was 122 ms. The reconnect test resumed at 24, recovered 25–27 and stayed live through 30. These are local measurements. See [test details](tests/README.md#phase-5-measurements).
-
-Phase 5 used OpenAI Codex to implement the Spring WebSocket handler, PostgreSQL replay, per-client writers, automated tests, Node load harness and protocol documentation. No runtime AI integration was added.
-
-### Phase 6 verification
-
-The isolated PostgreSQL scenarios verified concurrent duplicate submissions, a no-ball that won the row-lock race, transactional rollback, settlement retries, user history through restart, all ranking tie-breakers and session rollover. With prediction settlement during the Node benchmark, 50 clients received identical standings and all 1,000 balls matched REST. The mean was 48.593 ms, p95 was 116 ms and the maximum was 201 ms. See [test commands and results](tests/README.md#phase-6-verification).
-
-Phase 6 used OpenAI Codex to implement prediction locking, the V5 void marker, transactional scoring, session standings, WebSocket integration and tests, and to document the contracts and local measurements. Prediction outcomes are calculated from persisted deliveries. No runtime AI service is involved.
-
-### Phase 7 verification and AI usage log
-
-OpenAI Codex implemented chat admission, history, moderation adapters, after-commit delivery, tests and documentation. At Phase 7 runtime AI was limited to chat moderation. Automated verification used mock HTTP responses and test doubles. Neither provider key was present, so no live inference was verified. On isolated PostgreSQL, 50 local clients received 500 chat frames, matching standings and 1,000 ordered balls with a maximum ball latency of 302 ms. See [verification details](tests/README.md#phase-7-verification).
-
-### Phase 8 verification and AI usage log
-
-OpenAI Codex implemented constrained commentary and summary generation, request budgets, grounded question handling, recovery, tests and documentation. Runtime use shares the Groq and Gemini clients. Only model selections that pass server validation are accepted. The automated tests used mock inference. Neither provider key was present, so live inference, model quality and external latency remain unverified.
-
-With three-second mock commentary calls, all 50 clients received 20 ordered deliveries and matching commentary, plus ten chat messages each and matching standings. Ball latency averaged 47.972 ms and peaked at 131 ms. Of the 20 lines, nine used mock model selections, four reused validated patterns and seven used deterministic fallback. See [Phase 8 verification](tests/README.md#phase-8-verification).
-
-### Phase 9 preparation and AI usage log
-
-OpenAI Codex prepared the single-VM stack, scripts, deployment guide, persistent daily quota checks and tests. Local checks covered the Maven package, clean frontend build, Compose configuration, Caddy HTTPS and WSS with a local CA, isolated PostgreSQL and a backup catalogue. Docker Engine and public Azure deployment were not exercised. No production keys or inference calls were used.

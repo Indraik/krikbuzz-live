@@ -1,5 +1,51 @@
 # Running the verification suite
 
+## Production evidence
+
+The developer ran these checks on **December 27, 2026** against [Krikbuzz Live on Azure](https://krikbuzz-live-indra.malaysiawest.cloudapp.azure.com). The developer corrected client clock synchronization before the successful latency measurement. These are measurements from one run, not a service guarantee.
+
+### WebSocket load and reconnect
+
+| Metric | Observed |
+| --- | ---: |
+| Concurrent clients | 50 |
+| Inclusive sequences | 754-773 |
+| Expected / received | 1,000 / 1,000 |
+| Missing / duplicate / out of order | 0 / 0 / 0 |
+| Unexpected disconnects / REST mismatches | 0 / 0 |
+| Average / median | 72.913 ms / 70 ms |
+| P95 / P99 / maximum | 106 ms / 113 ms / 120 ms |
+| Over one second | 0 |
+
+The reconnect run started at cursor 792, disconnected after 795, recovered 796-798 and continued through 801. All nine payloads matched REST (9/9).
+
+### Manual production smoke checks
+
+The developer reported these hands-on observations separately from the automated suites.
+
+- HTTPS health responded, public access worked in incognito and the guest scoreboard updated live.
+- Signup, FAN login and ADMIN login worked.
+- Predictions were submitted and settled. Two correct predictions earned 20 points. The next match started with a fresh leaderboard.
+- Two users exchanged persistent chat messages. Moderation rejection and rate limiting were observed.
+- Match questions returned grounded answers and unsupported questions were refused. Commentary updated and provider diagnostics showed activity. This does not establish the source of each response.
+- The client recovered after a network interruption.
+
+## Local results and frontend commands
+
+The latest local backend run passed 99 tests (66 default and 33 PostgreSQL integration tests). All 51 frontend tests passed across 11 suites. Offline PWA reload and recovery passed separately in local browser checks. Voice microphone input and external push delivery are still pending.
+
+From the repository root with Node 22.19 and npm
+
+```powershell
+cd frontend
+npm.cmd ci
+node --experimental-strip-types --test tests/*.test.ts
+npm.cmd run lint
+npm.cmd run build
+```
+
+For offline verification serve the production build on HTTPS or localhost with the API and socket proxy available. Visit the scorecard online, wait for an active worker and saved snapshot, disconnect, reload and check the offline indication. Restore the network and compare the refreshed score with REST. The development server does not generate the worker.
+
 ## Backend
 
 From the repository root in PowerShell with JDK 21 or 22 and Node.js 22.19 or newer, run the default Maven tests. These include the deterministic mailbox, slow writer, gap recovery, validation, authentication and scoring tests. No database is required for this command.
@@ -30,6 +76,10 @@ foreach ($suite in @('DatabaseIT,AuthIT', 'SimulationIT', 'LiveSimulatorIT', 'We
 ```
 
 LivePredictionIT runs a scheduled over with controlled outcomes. It registers three FANs, captures HTTP receipts, checks the committed balls and compares the live leaderboard frame with REST and personal results. LiveSimulatorIT enables automatic scheduling and verifies restart. WebSocketIT drives the transactional service on demand. PredictionIT uses a test-only delivery generator to force illegal deliveries, ties, lock races, partial overs, a restart and rollover. WebSocketLoadIT runs the real simulator, submits an isolated prediction and launches load and reconnect checks on an ephemeral local port. Allow several minutes for the full suite. Database and rollback tests run locally only.
+
+## Historical local checks
+
+The following phase records describe earlier local environments and mock providers. For current production evidence see the measurements above.
 
 ## Phase 8 verification
 
@@ -103,7 +153,7 @@ Local isolated PostgreSQL 18.1, Spring Boot and Node.js 22.19 shared one Windows
 | p50 / p95 / p99 | 27 ms / 117 ms / 121 ms |
 | Maximum / over 1,000 ms | 122 ms / 0 |
 
-A separate real reconnect started from cursor 21, disconnected after 24, replayed 25–27 and received 28–30 live. All nine payloads matched REST. A second integration run disconnected at 4, compared 253 messages through 257 against REST across innings and session boundaries, then verified live sequence 258. Internet and multi-instance performance remain unmeasured.
+A separate real reconnect started from cursor 21, disconnected after 24, replayed 25–27 and received 28–30 live. All nine payloads matched REST. A second integration run disconnected at 4, compared 253 messages through 257 against REST across innings and session boundaries, then verified live sequence 258. These older loopback results are separate from the production run above. Multi-instance performance remains unmeasured.
 
 ## Wicket Web Push verification
 
@@ -157,14 +207,3 @@ Enter the local ADMIN email and password when prompted or add `-UseToken` for a 
 Compare before, after and delta output. A 201 and 422 each require one validated moderation result. The paraphrase requires a validated ASK result and score answer. The refusal requires the standard refusal with no ASK success. Commentary needs both a new GENERATED row and a successful background call. A new GENERATED recap with three highlights is checked if an innings finishes. Observation is passive for up to 600 seconds. Cache hits, pacing, provider limits and session changes can leave checks unverified. Inspect counters before repeating. No keys were available during development. A loopback stub exercised the script, including the positive summary path.
 
 In CoverageIT the mock-backed live window counted 9 GENERATED, 26 CACHED_AI and 0 FALLBACK across 35 persisted lines. Seven validated commentary batches and one recap succeeded. A restarted repair worker separately recorded 0 GENERATED, 0 CACHED_AI and 1 FALLBACK. These figures measure local classification and reuse only.
-
-## Phase 1 checks
-
-Run the [backend tests](../backend/src/test/java/com/krikbuzz/live/health/HealthControllerTest.java) with `.\mvnw.cmd clean test` inside backend. They use Spring MVC and the production security chain without database configuration.
-
-## Manual browser checks
-
-1. Start only Vite. Open the local URL and verify the unavailable message and Retry button.
-2. Start Spring Boot with PostgreSQL configured. Choose Retry and verify the connected message. Confirm the network request goes to /api/health.
-3. Throttle the request and verify the checking message and disabled check button. Check the five-second timeout.
-4. At 320px and desktop widths, use Tab and Enter to switch themes and repeat the check. Verify visible focus and screen reader status announcements.

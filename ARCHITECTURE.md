@@ -1,8 +1,21 @@
 # Architecture
 
-## Current implementation
+## Production architecture
 
-The React application checks GET /api/health on page load and manual retry. The health response measures HTTP reachability. Startup runs Flyway and Hibernate validation against PostgreSQL. Phase 2 adds 12 tables, entities and repositories. Phase 3 implements backend signup, login, current-user lookup and role-based authorization. Phase 4 adds the scoring engine, simulator and public match reads. Phase 5 adds native WebSocket delivery and ordered replay. Phase 6 adds next-over predictions and live session standings. Phase 7 adds moderated fan chat. Phase 8 adds asynchronous delivery coverage, grounded questions and innings recaps.
+The [live deployment](https://krikbuzz-live-indra.malaysiawest.cloudapp.azure.com) runs a modular monolith. Caddy serves the React build and proxies requests to one Spring Boot process. PostgreSQL holds the authoritative match timeline. The developer's [production measurements](tests/README.md#production-evidence) cover 50 clients.
+
+```mermaid
+flowchart LR
+  Fans[React browser] -->|HTTPS and WSS| Edge
+  subgraph Azure[Azure VM]
+    Edge[Caddy and static files] -->|REST and native WebSocket| App[Spring Boot]
+    App -->|Private network| DB[(PostgreSQL 18)]
+  end
+  App -->|Controlled inference| AI[Groq and Gemini]
+  App -->|Optional encrypted Web Push| Push[Browser push service]
+  Push --> Worker[Browser service worker]
+  Fans --> Local[(IndexedDB snapshot)]
+```
 
 ## Authentication and authorization
 
@@ -29,53 +42,9 @@ The React application checks GET /api/health on page load and manual retry. The 
 
 Security is stateless. No form login, HTTP Basic or cookie session supplies authentication. CSRF protection is disabled for this explicit bearer-header flow. Revisit that decision if browser-managed authentication is introduced. Explicit CORS origins allow GET, POST and preflight with Authorization and Content-Type headers. Credentialed CORS is disabled. Filter and MVC failures use a numeric status and a safe message without exception details.
 
-## Planned modular monolith
-
-Solid arrows show implemented paths. Dotted arrows show future work. The boxes inside Spring Boot represent modules in one deployment.
-
-```mermaid
-flowchart LR
-  UI[React client] -->|GET /api/health via Vite| Health
-  subgraph Spring Boot
-    Health[Security and MVC health]
-    API[Auth controller and JWT]
-    Game[Match simulation and replay]
-    Fans[Predictions and leaderboard]
-    Socket[Native WebSocket delivery]
-    AI[JSON AI providers]
-    Storage[Flyway and JPA]
-  end
-  Storage --> PG[(PostgreSQL)]
-  Client[HTTP client] --> API
-  API --> Storage
-  UI -.-> API
-  Client --> Game
-  Scheduler --> Game
-  Game --> Events[After-commit events]
-  API --> Fans
-  Game --> Fans
-  Client --> Chat[Chat admission and moderation]
-  Chat --> AI
-  Chat --> Storage
-  Chat --> Events
-  Game --> Storage
-  Fans --> Storage
-  Events --> Socket
-  Events --> Coverage[Bounded coverage worker]
-  Coverage --> AI
-  Coverage --> Storage
-  Coverage --> Socket
-  Client --> Ask[Grounded questions]
-  Ask --> Storage
-  Ask --> AI
-  Fans --> Events
-  Socket -.-> Redis[(Redis Pub/Sub)]
-  Socket --> Client
-```
-
 ## Implemented PostgreSQL model
 
-Flyway V1 creates core tables, V2 adds engagement and V3 creates a fixed demonstration lineup of 11 players per team and one T20 fixture. These are illustrative lineups. New schema changes require new migrations. All timestamps use TIMESTAMPTZ and map to Instant. All primary keys except matches.id are BIGINT identities. Foreign keys retain history without cascading deletes.
+Flyway V1 creates core tables, V2 adds engagement and V3 creates a fixed demonstration lineup of 11 players per team and one T20 fixture. These are illustrative lineups. New schema changes require new migrations. All timestamps use TIMESTAMPTZ and map to Instant. Core history uses numeric identities and a string match ID. V4 persists simulator progress, V5 tracks void predictions, V6 records daily AI usage by UTC day, provider and pool, and V7 adds match opt-ins. Removing a device cascades to its opt-ins.
 
 ```mermaid
 erDiagram
@@ -135,11 +104,50 @@ The simulator uses weighted independent trials. The ordinary distribution is 25%
 
 ScorecardService uses read-only PostgreSQL REPEATABLE READ transactions for consistent lastSeq and state. Batting and bowling figures are derived from persisted deliveries in the current session. Batters face all deliveries except wides. Bowlers concede off-bat runs plus wides and no-balls. Required rate uses runs needed times six divided by balls remaining while chasing. Entity graphs fetch participants and innings/session data with the balls. Replay returns every row after the cursor, which means a zero cursor can require substantial memory for long histories.
 
-### Committed events and Phase 5
+### Committed events
+
+```mermaid
+sequenceDiagram
+    participant Timer as Scheduler or ADMIN
+    participant Sim as SimulationService
+    participant DB as PostgreSQL
+    participant Hub as Match listeners
+    participant WS as Socket writer
+    Timer->>Sim: Advance demo
+    Sim->>DB: Lock match and read current session
+    Sim->>Sim: Check deadline for automatic play and score delivery
+    Sim->>DB: Save next sequence, ball, innings and settlement
+    DB-->>Sim: Commit
+    Sim->>Hub: Publish committed events
+    Hub->>WS: Enqueue ball by sequence
+    WS-->>WS: Send next contiguous ball to browser
+    Note over Sim,Hub: Rollback publishes nothing
+```
+
 
 SimulationService snapshots immutable BallCommittedEvent data before leaving the write transaction. A Spring transaction synchronization publishes it only in afterCommit, followed when applicable by OverCompletedEvent, InningsCompletedEvent and MatchCompletedEvent. Rollback emits nothing. The controller and replay mapper use the identical ball record. The Spring BallBroadcastListener consumes the resulting payload, serializes it once with the application's Jackson mapper and offers the shared text to a snapshot of the match's subscribers. Network writes never run on the publisher or simulator thread. A separate listener routes leaderboard snapshots to the same match group. Only balls currently have ordered delivery semantics.
 
 ### Ordered handover
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser
+    participant Hub as Socket handler
+    participant DB as PostgreSQL
+    UI->>Hub: Reconnect with last applied sequence
+    Hub->>DB: Validate cursor
+    Hub->>Hub: Register socket and buffer commits
+    Hub->>DB: Read fresh high-water mark
+    DB-->>Hub: Ordered pages through cutoff
+    Hub-->>UI: Replay contiguous missing balls
+    Hub->>Hub: Discard overlapping buffered entries
+    opt Gap before next buffered ball
+        Hub->>DB: Read missing range
+        DB-->>Hub: Ordered gap rows
+    end
+    Hub-->>UI: Drain in order and continue live
+```
+
 
 1. Validate the public upgrade and reject a cursor above the committed match.last_seq. This check is separate from the replay cutoff.
 2. Register the connection in its match group before its writer queries a fresh high-water mark. Every subsequent local commit can enter that connection's sorted mailbox. A commit before registration is included in the new cutoff.
@@ -159,6 +167,24 @@ A protocol ping is scheduled by the writer every 20 seconds. A missing pong by t
 Broadcasts are local to one Spring process. A second instance can commit a ball without notifying this instance. A later local ball triggers database gap recovery, but timely cross-instance delivery requires a future shared event source. Redis Pub/Sub can relay immutable committed events into the listener's match routing with the same duplicate checks. PostgreSQL remains the durable recovery source. The wire schema and cursor do not depend on Redis.
 
 ## Prediction settlement
+
+```mermaid
+flowchart TD
+  Pick[JWT prediction] --> Lock[Lock match row]
+  Tick[Delivery transaction] --> Lock
+  Lock --> Check{Eligible pick for current session?}
+  Check -->|Yes| Save[Insert unique user and innings and over]
+  Check -->|No| Reject[Reject stale or closed pick]
+  Lock --> Ball[Persist scored delivery]
+  Ball --> Boundary{Over or innings finished?}
+  Boundary -->|Yes| Sum[Sum runs including extras]
+  Sum --> Award[Settle pending picks and void unplayed overs at innings end]
+  Award --> Commit[Commit delivery transaction]
+  Boundary -->|No| Commit
+  Commit --> Board[Publish changed standings after commit]
+```
+
+The pick and delivery paths acquire the same lock in separate transactions. Only the submission checks eligibility. Only the simulator writes a ball.
 
 PredictionService.submit locks the same persistent match row as SimulationService.advance using SELECT FOR UPDATE. After acquiring the lock it reads the latest session and active innings. A supplied sessionId must match. The authenticated JWT subject supplies the user. The database uniqueness constraint on user_id, innings_id and over_number provides the final duplicate guard, including concurrent requests.
 
@@ -194,6 +220,28 @@ A short transaction resolves the author, inserts into V2 chat_messages and regis
 
 ## Grounded match coverage
 
+```mermaid
+flowchart LR
+  Q[Question] --> Scope{Supported scope and intent?}
+  Scope -->|No| Refuse[Grounded refusal]
+  Scope -->|Yes| Facts[Read scorecard and persisted facts]
+  Facts --> Answer[Render factual answer]
+  Ball[Committed ball] --> Worker[Coverage worker]
+  Worker --> Cache{Validated pattern?}
+  Cache -->|Hit| Bind[Bind fresh names]
+  Cache -->|Miss| Budget[Check provider budgets]
+  Recap[Completed innings facts] --> Budget
+  Budget -->|Allowed| Provider[Constrained provider selection]
+  Provider --> Validate{Valid output?}
+  Validate -->|Yes| Bind
+  Validate -->|No| Local[Deterministic fallback]
+  Budget -->|Unavailable| Local
+  Bind --> Store[Persist coverage and notify]
+  Local --> Store
+```
+
+Question classification can use a provider for narrow paraphrases. Only the server computes statistics. The summary path selects three validated highlights and does not use the delivery cache.
+
 ### Asynchronous generation and recovery
 
 SimulationService publishes BallCommittedEvent and InningsCompletedEvent after the scoring transaction commits. Listeners only offer to queues holding 256 deliveries and 16 innings completions. A dedicated single consumer prioritizes completed innings and drains up to four available deliveries per live batch. No delay is introduced to fill a batch. PostgreSQL reads finish before the worker waits on an AI provider. It persists validated results in a separate short transaction and publishes a socket update after that transaction returns. The scheduler, score publisher and socket writers never perform inference.
@@ -222,14 +270,17 @@ HTTP 429 starts a provider-wide cooldown using Retry-After seconds or an HTTP da
 
 The [deployment guide](docs/DEPLOYMENT.md) targets one x64 Ubuntu VM. The Caddy image contains only the static web build and its proxy configuration. It terminates TLS and passes REST and native WebSocket traffic unchanged over the web bridge. Only the backend also joins the internal data network hosting PostgreSQL and the optional unused Redis profile. The application role can manage schema objects for Flyway without cluster administrator privileges. Named volumes hold PostgreSQL 18 data and Caddy state. The persisted demo deadline, session and sequence survive backend recreation. Updates may briefly interrupt service. One VM remains a single point of failure.
 
-## Planned modules
+## Browser state and recovery
 
-- Future feature controllers will exchange DTOs and delegate business rules and transaction boundaries to services. Repositories will handle persistence.
-- Native WebSocket JSON delivers balls, chat, leaderboard snapshots, commentary and innings summaries. Redis Pub/Sub will relay events across instances. PostgreSQL remains authoritative because Pub/Sub cannot replay missed events.
-- The React client will add live views, offline support, notifications and voice input in later phases.
+React and Zustand coordinate the live centre, scorecard, standings and question views. Vite generates the service worker during a production build. A versioned allowlist caches the shell and assets, excluding API calls, sockets, authenticated requests and cross-origin traffic. IndexedDB stores up to five scorecard records including match, session, cursor and save time. Older snapshots cannot replace newer ones. On offline reload, the saved scorecard is marked stale. Reconnection refreshes authoritative state and resumes the feed. Voice Ask uses browser speech recognition for question input. The same authenticated question API handles typed and spoken requests. The worker handles incoming wicket pushes and notification clicks. External delivery and real microphone input still require device verification.
 
-## Trade-offs
+## Scaling to 100000 fans
 
-A single deployment simplifies transactions and local development while coupling module releases. Feature packages keep ownership clear. Flyway and Hibernate validation make schema changes explicit and require a configured database at startup. Focused MVC tests keep the health contract testable independently but leave database startup to integration testing. Asynchronous AI can arrive late, so future outputs should reference the relevant match and sequence.
+**Design target only.** The current 128-writer ceiling and process-local broadcast groups limit one JVM. The production test measured 50 clients. One VM is a failure domain.
 
-See [API contracts](AGENTS.md) and [phase tracking](TASKS.md).
+1. Serve static assets through a CDN. Route WSS upgrades through a load balancer to horizontally scaled gateways with event-driven writers, bounded per-client queues and slow-client disconnects.
+2. Keep one active producer per fixture, fencing ownership with database locks. Publish committed events through a transactional outbox and a future Redis Pub/Sub channel per match. Redis fan-out is not implemented. Gateways deduplicate by match and sequence.
+3. Recover missed messages from durable PostgreSQL history. Cache recent immutable pages and snapshots, monitor replica lag and stagger reconnects with jitter. Enforce shared limits and isolate AI and push workers from fan-out.
+4. Benchmark gateway memory, bandwidth, tail latency, hot matches, reconnect storms and node loss before assigning capacity. At one delivery per 2.5 seconds, 100,000 connected fans imply about 40,000 ball deliveries per second on average, with bursts of 100,000 per ball before other event types.
+
+See [API contracts](docs/API.md) and [delivery status](TASKS.md).
